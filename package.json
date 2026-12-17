@@ -1,0 +1,15 @@
+{
+  "name": "calendar-booking",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "api:generate": "pnpm --dir api generate",
+    "api:verify": "pnpm api:generate && git diff --exit-code HEAD -- api/generated frontend/src/generated"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

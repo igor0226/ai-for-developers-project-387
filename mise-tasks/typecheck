@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+pnpm --dir frontend typecheck
+./backend/gradlew -p backend compileJava

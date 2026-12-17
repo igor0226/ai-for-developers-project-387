@@ -1,0 +1,11 @@
+amends "hk:/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["project-check"] {
+        check = "mise run check"
+      }
+    }
+  }
+}

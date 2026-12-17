@@ -1,39 +1,78 @@
 # Календарь звонков (продолжение)
 
-
 [![hexlet-check](https://github.com/igor0226/ai-for-developers-project-387/actions/workflows/hexlet-check.yml/badge.svg)](https://github.com/igor0226/ai-for-developers-project-387/actions)
 
-Интегрируйте работу агентов в GitHub проект
+Интеграция работы агентов в GitHub-проект Хекслета. Приложение календаря звонков перенесено из [первого проекта](https://github.com/igor0226/ai-for-developers-project-386) и теперь находится в корне этого репозитория.
 
-Учебный проект Хекслета: https://ru.hexlet.io/programs/ai-for-developers
-Как это должно работать: https://files.hexlet.app/a/2ipc5m
+Учебный проект: https://ru.hexlet.io/programs/ai-for-developers
+
+Исходная спецификация: https://files.hexlet.app/a/2ipc5m
+
+Словарь и решения сохранены в [GLOSSARY.md](GLOSSARY.md) и [`docs/adr/`](docs/adr/). Оригиналы решений первого проекта: [ADR 0001 — лендинг перед сценарием бронирования](https://github.com/igor0226/ai-for-developers-project-386/blob/main/docs/adr/0001-landing-page-precedes-booking-flow.md) и [ADR 0002 — публичный URL владельца](https://github.com/igor0226/ai-for-developers-project-386/blob/main/docs/adr/0002-public-owner-url-admin-access.md).
 
 ## Стек
 
-- Разное
+- Frontend: React, TypeScript, Vite, pnpm, shadcn/ui
+- Backend: Java 25, Spring Boot, Gradle, JUnit
+- Линтеры и форматирование: Oxlint, Oxfmt, Checkstyle
+- Окружение: mise, Pitchfork daemons, hk
+- API: TypeSpec → OpenAPI 3.1 → TypeScript SDK (`@hey-api/openapi-ts`)
 
 ## Установка
 
-<!-- Опишите установку: клонирование, зависимости, переменные окружения -->
+Предварительно установите [mise](https://mise.jdx.dev/installing-mise.html).
 
 ```bash
 git clone https://github.com/igor0226/ai-for-developers-project-387.git
 cd ai-for-developers-project-387
+mise trust
+mise install --locked
 ```
 
 ## Использование
 
-<!-- Добавьте примеры запуска и запись asciinema — именно это смотрит работодатель -->
+После установки mise-хук установит JavaScript-зависимости. При необходимости повторите установку вручную:
 
----
+```bash
+mise run install
+```
+
+Запустить frontend и backend как фоновые процессы:
+
+```bash
+mise daemons start
+```
+
+Проверить состояние и остановить процессы:
+
+```bash
+mise daemons ls
+mise daemons stop
+```
+
+Полная проверка проекта:
+
+```bash
+mise run check
+```
+
+Доступны и отдельные задачи: `mise run lint`, `mise run typecheck`, `mise run test`, `mise run build`, `mise run format`, `mise run generate`.
+
+### Хранение данных
+
+Приложение пока не использует постоянную базу данных. Расписание, типы встреч и бронирования хранятся только в памяти backend и удаляются при остановке или перезапуске приложения.
+
+### Сценарий работы
+
+В приложении есть один заранее заданный владелец календаря. Он задаёт расписание доступности, создаёт типы встреч и просматривает предстоящие встречи. Гость без регистрации выбирает тип встречи и свободный слот на ближайшие 14 дней и бронирует встречу. Один слот можно занять только один раз; после бронирования встреча появляется в списке владельца.
+
+## О Хекслете
+
+[Хекслет](https://ru.hexlet.io/) — школа программирования с практикой, поддержкой наставников и учебными проектами, которые остаются в резюме.
 
 <details>
 <summary>Автоматические тесты Хекслета</summary>
 
-Тесты запускаются на каждый коммит. За запуск отвечает файл `.github/workflows/hexlet-check.yml` — не удаляйте и не переименовывайте ни его, ни репозиторий.
+Тесты запускаются на каждый коммит. За них отвечает `.github/workflows/hexlet-check.yml` — не удаляйте и не переименовывайте этот файл или репозиторий.
 
 </details>
-
-## О Хекслете
-
-[Хекслет](https://ru.hexlet.io/) — школа программирования: авторские программы обучения с практикой, поддержкой наставников и реальными проектами, которые остаются в резюме. Этот репозиторий — один из таких проектов.

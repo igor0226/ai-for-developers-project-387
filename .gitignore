@@ -1,0 +1,59 @@
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+/opencode.json
+
+# JavaScript dependencies, caches, and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+**/coverage/
+.vite/
+.cache/
+.pnpm-store/
+.npm/
+.turbo/
+.nyc_output/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Java and Gradle output
+.gradle/
+**/.gradle/
+**/build/
+**/target/
+**/out/
+*.class
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+
+# Test reports and logs
+playwright-report/
+test-results/
+*.log
+
+# IDE and editor files
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# Local mise and hk overrides
+.mise.local.toml
+.mise.*.local.toml
+mise.local.toml
+mise.*.local.toml
+hk.local.pkl
