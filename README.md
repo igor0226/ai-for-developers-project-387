@@ -10,6 +10,10 @@
 
 Словарь и решения сохранены в [GLOSSARY.md](GLOSSARY.md) и [`docs/adr/`](docs/adr/). Оригиналы решений первого проекта: [ADR 0001 — лендинг перед сценарием бронирования](https://github.com/igor0226/ai-for-developers-project-386/blob/main/docs/adr/0001-landing-page-precedes-booking-flow.md) и [ADR 0002 — публичный URL владельца](https://github.com/igor0226/ai-for-developers-project-386/blob/main/docs/adr/0002-public-owner-url-admin-access.md).
 
+## Публичный стенд
+
+[Открыть приложение](https://ai-for-developers-project-386-r7vb.onrender.com/)
+
 ## Стек
 
 - Frontend: React, TypeScript, Vite, pnpm, shadcn/ui
