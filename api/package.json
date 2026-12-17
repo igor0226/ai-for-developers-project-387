@@ -1,0 +1,15 @@
+{
+  "name": "@calendar-booking/api-contract",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "tsp compile . && openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@typespec/compiler": "1.18.1",
+    "@typespec/http": "1.18.0",
+    "@typespec/openapi3": "1.18.0",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,0 +1,76 @@
+min_version = "2026.12.5"
+
+[settings]
+experimental = true
+
+[tools]
+node = "26.14.0"
+pnpm = "12.26.0"
+java = "temurin-25"
+hk = "2.16.0"
+pitchfork = "2.38.0"
+
+[env]
+NODE_ENV = "development"
+JAVA_TOOL_OPTIONS = "-Dfile.encoding=UTF-8"
+
+[daemons.backend]
+run = "exec ./gradlew bootRun"
+dir = "backend"
+port = 8081
+ready_http = { url = "http://127.0.0.1:8081/health", timeout = "2m" }
+watch = [
+  "backend/src/**/*.java",
+  "backend/build.gradle.kts",
+  "backend/settings.gradle.kts",
+]
+
+[daemons.frontend]
+run = "exec pnpm dev"
+dir = "frontend"
+port = 5173
+ready_http = { url = "http://127.0.0.1:5173/", timeout = "90s" }
+
+[daemon_groups]
+default = ["backend", "frontend"]
+
+[tasks.install]
+description = "Install JavaScript workspace dependencies"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.generate]
+description = "Generate OpenAPI and the TypeScript SDK"
+run = "pnpm api:generate"
+
+[tasks.check]
+description = "Run generation checks, lint, typechecks, tests, smoke tests, and Playwright E2E"
+daemons = ["backend", "frontend"]
+run = "mise-tasks/check"
+
+[tasks.e2e]
+description = "Run Playwright end-to-end tests against the local app"
+daemons = ["backend", "frontend"]
+run = "mise-tasks/e2e"
+
+[tasks.test]
+description = "Run frontend and backend tests"
+run = "mise-tasks/test"
+
+[tasks.lint]
+description = "Run Oxlint, Oxfmt, and the backend linter"
+run = "mise-tasks/lint"
+
+[tasks.format]
+description = "Format frontend source files with Oxfmt"
+run = "pnpm --dir frontend format"
+
+[tasks.typecheck]
+description = "Check frontend types and compile backend sources"
+run = "mise-tasks/typecheck"
+
+[tasks.build]
+description = "Build the frontend and backend"
+run = "mise-tasks/build"
+
+[hooks]
+postinstall = { task = "install" }
