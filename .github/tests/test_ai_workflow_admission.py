@@ -23,6 +23,8 @@ def pull_request(
     head_repository: str = REPOSITORY,
     author_association: str = "MEMBER",
     author_type: str = "User",
+    head_sha: str = "abc123",
+    base_sha: str = "base123",
 ) -> dict:
     return {
         "number": number,
@@ -30,10 +32,13 @@ def pull_request(
         "user": {"type": author_type, "login": "contributor"},
         "head": {
             "ref": "feature/calendar",
-            "sha": "abc123",
+            "sha": head_sha,
             "repo": {"full_name": head_repository},
         },
-        "base": {"repo": {"full_name": REPOSITORY}},
+        "base": {
+            "sha": base_sha,
+            "repo": {"full_name": REPOSITORY},
+        },
     }
 
 
@@ -82,6 +87,51 @@ def write_comment(comments: list[dict], comment_id: int | None, body: str) -> No
 
 
 class AdmissionTests(unittest.TestCase):
+    def test_ai_qa_comment_admits_explicit_command_for_current_pr_sha(self) -> None:
+        latest_pr = pull_request(head_sha="latest-head", base_sha="latest-base")
+        event = comment_event(body="Please run QA\n/ai-qa")
+        result = evaluate_request(
+            "issue_comment", event, latest_pr, REPOSITORY, "qa"
+        )
+        self.assertEqual(
+            result,
+            {
+                "eligible": "true",
+                "number": "19",
+                "head_ref": "feature/calendar",
+                "head_sha": "latest-head",
+                "base_sha": "latest-base",
+            },
+        )
+
+        for body in ("I mentioned /ai-qa in passing", "Please run /ai-qa"):
+            with self.subTest(body=body):
+                event["comment"]["body"] = body
+                self.assertEqual(
+                    evaluate_request(
+                        "issue_comment", event, latest_pr, REPOSITORY, "qa"
+                    ),
+                    {"eligible": "false"},
+                )
+
+    def test_ai_qa_comment_rejects_untrusted_actor_and_fork_pr(self) -> None:
+        event = comment_event(body="/ai-qa", association="CONTRIBUTOR")
+        self.assertEqual(
+            evaluate_request(
+                "issue_comment", event, pull_request(), REPOSITORY, "qa"
+            ),
+            {"eligible": "false"},
+        )
+
+        trusted_comment = comment_event(body="/ai-qa")
+        fork_pr = pull_request(head_repository="contributor/calendar")
+        self.assertEqual(
+            evaluate_request(
+                "issue_comment", trusted_comment, fork_pr, REPOSITORY, "qa"
+            ),
+            {"eligible": "false"},
+        )
+
     def test_accepts_only_the_requested_explicit_command(self) -> None:
         review_event = comment_event(body="Please run /ai-review")
         self.assertEqual(
@@ -106,6 +156,7 @@ class AdmissionTests(unittest.TestCase):
                 "number": "19",
                 "head_ref": "feature/calendar",
                 "head_sha": "abc123",
+                "base_sha": "base123",
             },
         )
 
@@ -269,14 +320,18 @@ class BudgetTests(unittest.TestCase):
         ):
             with self.subTest(outcome=outcome):
                 result = reserve_attempt(
-                    "review",
+                    "qa",
                     comments,
                     lambda comment_id, body: write_comment(
                         comments, comment_id, body
                     ),
                 )
                 self.assertEqual(
-                    result, {"reserved": True, "used": expected_used, "limit": 5}
+                    result, {"reserved": True, "used": expected_used, "limit": 3}
+                )
+                self.assertIn(
+                    f"ai-workflow-budget:qa:used={expected_used}",
+                    comments[0]["body"],
                 )
 
     def test_concurrent_reservations_respect_the_serialized_budget(self) -> None:

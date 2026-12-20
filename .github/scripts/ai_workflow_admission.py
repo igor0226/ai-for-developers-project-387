@@ -156,9 +156,12 @@ def evaluate_request(
 
     head_ref = head.get("ref")
     head_sha = head.get("sha")
+    base_sha = base.get("sha")
     if not isinstance(head_ref, str) or not head_ref:
         return {"eligible": "false"}
     if not isinstance(head_sha, str) or not head_sha:
+        return {"eligible": "false"}
+    if not isinstance(base_sha, str) or not base_sha:
         return {"eligible": "false"}
 
     return {
@@ -166,6 +169,7 @@ def evaluate_request(
         "number": str(number),
         "head_ref": head_ref,
         "head_sha": head_sha,
+        "base_sha": base_sha,
     }
 
 

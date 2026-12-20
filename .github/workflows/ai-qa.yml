@@ -3,6 +3,10 @@ name: ai-qa
 on:
   pull_request:
     types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -59,14 +63,14 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: trusted-tools
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ needs.admission.outputs.base_sha }}
           persist-credentials: false
 
       - name: Verify the trusted QA tools revision
         id: verify-trusted-tools
         if: steps.trusted-tools.outcome == 'success'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ needs.admission.outputs.base_sha }}
         run: test "$(git -C trusted-tools rev-parse HEAD)" = "$BASE_SHA"
 
       - name: Set up mise
@@ -374,7 +378,7 @@ jobs:
 
   publish:
     needs: [admission, qa]
-    if: always() && needs.admission.outputs.eligible == 'true'
+    if: always() && needs.admission.outputs.eligible == 'true' && needs.qa.result != 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

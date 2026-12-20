@@ -23,6 +23,9 @@ on:
       head_sha:
         description: Pull request head SHA
         value: ${{ jobs.admission.outputs.head_sha }}
+      base_sha:
+        description: Current pull request base SHA
+        value: ${{ jobs.admission.outputs.base_sha }}
       attempt:
         description: Reserved attempt number
         value: ${{ jobs.admission.outputs.attempt }}
@@ -48,6 +51,7 @@ jobs:
       number: ${{ steps.gate.outputs.number }}
       head_ref: ${{ steps.gate.outputs.head_ref }}
       head_sha: ${{ steps.gate.outputs.head_sha }}
+      base_sha: ${{ steps.gate.outputs.base_sha }}
       attempt: ${{ steps.gate.outputs.attempt }}
       budget: ${{ steps.gate.outputs.budget }}
     steps:

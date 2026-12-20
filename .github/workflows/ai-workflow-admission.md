@@ -28,6 +28,7 @@ five attempts for `review`, three for `qa`.
 The admission job serializes reads and reservations per workflow kind and PR.
 Do not move reservation into the caller's model job or invoke the model before
 `eligible` is true. A successful output includes the current `number`,
-`head_sha`, `head_ref`, reserved `attempt`, and `budget`. Attempt markers are
-hidden PR comments and are updated before this workflow reports success; a
-cancelled or timed-out downstream model run therefore remains charged.
+`head_sha`, `head_ref`, current PR `base_sha`, reserved `attempt`, and `budget`.
+Attempt markers are hidden PR comments and are updated before this workflow
+reports success; a cancelled or timed-out downstream model run therefore
+remains charged.
