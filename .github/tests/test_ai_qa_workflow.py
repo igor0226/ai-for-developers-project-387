@@ -47,10 +47,15 @@ class QaWorkflowTests(unittest.TestCase):
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertIn("retention-days: 30", workflow)
         self.assertIn("test-results", workflow)
-        self.assertGreaterEqual(
-            workflow.count("docker run --detach --rm --name calendar-booking-qa"), 2
-        )
+        self.assertEqual(workflow.count("start_qa_app.py"), 2)
         self.assertIn("Restart the application with clean in-memory state", workflow)
+        self.assertIn(
+            "if: always() && steps.initial-app.outcome == 'success'", workflow
+        )
+        self.assertLess(
+            workflow.index("Run deterministic booking and stale-slot E2E"),
+            workflow.index("Restart the application with clean in-memory state"),
+        )
         self.assertIn("OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}", workflow)
         self.assertNotIn("MAPBOX", workflow)
         self.assertNotIn("secrets.GITHUB_TOKEN", workflow)

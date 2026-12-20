@@ -1,10 +1,12 @@
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
-from ai_qa import build_qa_prompt, linked_issue_numbers  # noqa: E402
+from ai_qa import build_qa_prompt, linked_issue_numbers, prepare_prompt  # noqa: E402
 
 
 class QaPromptTests(unittest.TestCase):
@@ -14,12 +16,53 @@ class QaPromptTests(unittest.TestCase):
         issue_numbers = linked_issue_numbers(
             "Feature #23",
             "Fixes igor0226/ai-for-developers-project-387#24 and "
+            "again #23 and "
             "https://github.com/igor0226/ai-for-developers-project-387/issues/25; "
             "ignore other/repo#26",
             "igor0226/ai-for-developers-project-387",
         )
 
         self.assertEqual(issue_numbers, [23, 24, 25])
+
+    def test_preparation_uses_only_issue_references_for_the_repository(self) -> None:
+        pull_request = {
+            "title": "Feature #23",
+            "body": (
+                "See example/calendar#24, "
+                "https://github.com/example/calendar/issues/25, "
+                "and other/repo#26"
+            ),
+            "head": {"sha": "a" * 40},
+        }
+        responses = [
+            json.dumps(pull_request),
+            "diff --git a/app.py b/app.py\n+feature",
+            json.dumps(
+                {"title": "Issue 23", "body": "First specification.", "html_url": ""}
+            ),
+            json.dumps(
+                {"title": "Issue 24", "body": "Second specification.", "html_url": ""}
+            ),
+            json.dumps(
+                {"title": "Issue 25", "body": "Third specification.", "html_url": ""}
+            ),
+        ]
+
+        with patch("ai_qa._gh_api", side_effect=responses):
+            prompt, specification_found = prepare_prompt(
+                repository="example/calendar",
+                number=8,
+                head_sha="a" * 40,
+                app_url="http://127.0.0.1:8080",
+                workflow_url="https://github.com/example/calendar/actions/runs/10",
+                review_criteria="Review criteria",
+            )
+
+        self.assertTrue(specification_found)
+        self.assertIn("First specification.", prompt)
+        self.assertIn("Second specification.", prompt)
+        self.assertIn("Third specification.", prompt)
+        self.assertNotIn("Issue #26:", prompt)
 
     def test_prompt_uses_pr_context_and_calls_out_missing_spec_without_inventing(self) -> None:
         prompt = build_qa_prompt(

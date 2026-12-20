@@ -133,26 +133,9 @@ jobs:
         id: initial-app
         if: steps.network.outcome == 'success'
         run: |
-          docker run --detach --rm --name calendar-booking-qa \
-            --network calendar-booking-qa-network \
-            --publish 127.0.0.1:8080:8080 \
-            calendar-booking-qa:${{ needs.admission.outputs.head_sha }}
-
-          for attempt in {1..60}; do
-            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then
-              echo "The isolated application is healthy"
-              exit 0
-            fi
-            if ! docker inspect --format='{{.State.Running}}' calendar-booking-qa | grep --quiet true; then
-              docker logs calendar-booking-qa
-              exit 1
-            fi
-            sleep 2
-          done
-
-          docker logs calendar-booking-qa
-          echo "The isolated application did not become healthy within 120 seconds" >&2
-          exit 1
+          python3 trusted-tools/.github/scripts/start_qa_app.py \
+            "calendar-booking-qa:${{ needs.admission.outputs.head_sha }}" \
+            "The isolated application is healthy"
         continue-on-error: true
 
       - name: Run deterministic booking and stale-slot E2E with tracing
@@ -172,26 +155,9 @@ jobs:
         id: clean-restart
         if: always() && steps.initial-app.outcome == 'success'
         run: |
-          docker run --detach --rm --name calendar-booking-qa \
-            --network calendar-booking-qa-network \
-            --publish 127.0.0.1:8080:8080 \
-            calendar-booking-qa:${{ needs.admission.outputs.head_sha }}
-
-          for attempt in {1..60}; do
-            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then
-              echo "The clean application instance is healthy"
-              exit 0
-            fi
-            if ! docker inspect --format='{{.State.Running}}' calendar-booking-qa | grep --quiet true; then
-              docker logs calendar-booking-qa
-              exit 1
-            fi
-            sleep 2
-          done
-
-          docker logs calendar-booking-qa
-          echo "The clean application instance did not become healthy within 120 seconds" >&2
-          exit 1
+          python3 trusted-tools/.github/scripts/start_qa_app.py \
+            "calendar-booking-qa:${{ needs.admission.outputs.head_sha }}" \
+            "The clean application instance is healthy"
         continue-on-error: true
 
       - name: Prepare independent interactive QA context
@@ -254,21 +220,10 @@ jobs:
             echo "error=required model credential is unavailable" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          mkdir -p "$RUNNER_TEMP/ai-qa-session"
-          cd "$RUNNER_TEMP/ai-qa-session"
-          set +e
-          timeout --signal=INT --kill-after=20s 20m \
-            opencode run --standalone --auto --archived \
-              --model opencode/deepseek-v4.1-flash \
-              "$(cat "$RUNNER_TEMP/ai-qa-prompt.txt")" \
-              > ../qa-artifact/interactive-agent-output.txt
-          status=$?
-          if [ "$status" -eq 0 ]; then
-            echo "outcome=success" >> "$GITHUB_OUTPUT"
-          else
-            echo "outcome=failure" >> "$GITHUB_OUTPUT"
-            echo "error=interactive tester exited with status $status" >> "$GITHUB_OUTPUT"
-          fi
+          bash trusted-tools/.github/scripts/run_ai_qa_agent.sh \
+            "$RUNNER_TEMP/ai-qa-prompt.txt" \
+            "$GITHUB_WORKSPACE/qa-artifact/interactive-agent-output.txt" \
+            "$RUNNER_TEMP/ai-qa-session"
         continue-on-error: true
 
       - name: Stop the isolated interactive QA application

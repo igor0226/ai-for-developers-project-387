@@ -52,7 +52,11 @@ class ReviewPromptTests(unittest.TestCase):
     def test_preparation_reads_spec_and_ci_for_the_admitted_head(self) -> None:
         pr = {
             "title": "Add calendar booking",
-            "body": "Closes #17",
+            "body": (
+                "Closes #17, see example/calendar#18 and "
+                "https://github.com/example/calendar/issues/19; "
+                "ignore other/repo#20"
+            ),
             "html_url": "https://github.com/example/calendar/pull/8",
             "head": {"sha": HEAD_SHA},
             "base": {"sha": "base123"},
@@ -100,6 +104,20 @@ class ReviewPromptTests(unittest.TestCase):
                     "html_url": "https://github.com/example/calendar/issues/17",
                 }
             ),
+            json.dumps(
+                {
+                    "title": "Owner requirements",
+                    "body": "The owner can configure availability.",
+                    "html_url": "https://github.com/example/calendar/issues/18",
+                }
+            ),
+            json.dumps(
+                {
+                    "title": "Guest requirements",
+                    "body": "The guest can book a free slot.",
+                    "html_url": "https://github.com/example/calendar/issues/19",
+                }
+            ),
         ]
         commands: list[list[str]] = []
 
@@ -123,6 +141,8 @@ class ReviewPromptTests(unittest.TestCase):
             )
 
         self.assertIn("A guest can book a free slot.", prompt)
+        self.assertIn("The owner can configure availability.", prompt)
+        self.assertNotIn("Issue #20:", prompt)
         self.assertIn("diff --git a/frontend/src/booking.ts", prompt)
         self.assertIn(check_url, prompt)
         self.assertIn(action_url, prompt)

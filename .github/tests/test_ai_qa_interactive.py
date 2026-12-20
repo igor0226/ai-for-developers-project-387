@@ -1,9 +1,13 @@
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "ai-qa.yml"
 MCP_CONFIG = ROOT / ".github" / "scripts" / "playwright-mcp.json"
+RUN_AGENT = ROOT / ".github" / "scripts" / "run_ai_qa_agent.sh"
 
 
 class QaInteractiveWorkflowTests(unittest.TestCase):
@@ -16,13 +20,67 @@ class QaInteractiveWorkflowTests(unittest.TestCase):
         self.assertIn("path: trusted-tools", workflow)
         self.assertIn("needs.admission.outputs.base_sha", workflow)
         self.assertNotIn("github.event.pull_request.base.sha", workflow)
-        self.assertIn('cd "$RUNNER_TEMP/ai-qa-session"', workflow)
+        self.assertIn("run_ai_qa_agent.sh", workflow)
         self.assertIn('"cwd": "${{ github.workspace }}/trusted-tools"', workflow)
-        self.assertIn("opencode run --standalone --auto --archived", workflow)
-        self.assertIn("timeout --signal=INT --kill-after=20s 20m", workflow)
+        runner = RUN_AGENT.read_text()
+        self.assertIn("opencode run --standalone --auto --archived", runner)
+        self.assertIn("timeout --signal=INT --kill-after=20s 20m", runner)
         self.assertIn("OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}", workflow)
         self.assertNotIn("AI_REVIEW", workflow)
         self.assertIn("timeout-minutes: 30", workflow)
+
+    def test_agent_report_is_written_to_the_parser_and_artifact_path(self) -> None:
+        workflow = WORKFLOW.read_text()
+
+        self.assertIn(
+            '"$GITHUB_WORKSPACE/qa-artifact/interactive-agent-output.txt"',
+            workflow,
+        )
+        self.assertIn(
+            "--agent-report qa-artifact/interactive-agent-output.txt", workflow
+        )
+        self.assertIn("path: |\n            qa-artifact/", workflow)
+
+    def test_agent_output_is_saved_for_success_and_failure(self) -> None:
+        for exit_code, expected_outcome in ((0, "success"), (23, "failure")):
+            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                bin_dir = root / "bin"
+                bin_dir.mkdir()
+                timeout = bin_dir / "timeout"
+                timeout.write_text(
+                    "#!/bin/sh\n"
+                    "while [ \"$#\" -gt 0 ]; do\n"
+                    "  case \"$1\" in --*) shift ;; *m|*s) shift ;; *) break ;; esac\n"
+                    "done\n"
+                    "exec \"$@\"\n"
+                )
+                timeout.chmod(0o755)
+                opencode = bin_dir / "opencode"
+                opencode.write_text(
+                    f"#!/bin/sh\nprintf 'captured report\\n'\nexit {exit_code}\n"
+                )
+                opencode.chmod(0o755)
+                prompt = root / "prompt.txt"
+                prompt.write_text("Test prompt")
+                report = root / "qa-artifact" / "interactive-agent-output.txt"
+                output = root / "github-output"
+                env = {
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "GITHUB_OUTPUT": str(output),
+                }
+
+                subprocess.run(
+                    ["bash", str(RUN_AGENT), str(prompt), str(report), str(root / "session")],
+                    check=True,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+
+                self.assertEqual(report.read_text(), "captured report\n")
+                self.assertIn(f"outcome={expected_outcome}", output.read_text())
 
     def test_agent_has_only_local_playwright_tools_and_no_code_write_tools(self) -> None:
         workflow = WORKFLOW.read_text()
@@ -40,7 +98,10 @@ class QaInteractiveWorkflowTests(unittest.TestCase):
         self.assertIn("prepare_ai_qa.py", workflow)
         self.assertIn("pnpm exec playwright test --trace on", workflow)
         self.assertIn("--driver bridge --internal calendar-booking-qa-network", workflow)
-        self.assertIn("--network calendar-booking-qa-network", workflow)
+        self.assertIn(
+            '_NETWORK = "calendar-booking-qa-network"',
+            (ROOT / ".github" / "scripts" / "start_qa_app.py").read_text(),
+        )
         prompt = (ROOT / ".github" / "scripts" / "ai_qa.py").read_text()
         self.assertIn("browser_start_tracing", prompt)
         self.assertIn("browser_stop_tracing", prompt)

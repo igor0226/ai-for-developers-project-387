@@ -120,6 +120,37 @@ class QaResultTests(unittest.TestCase):
             result["traces"], ["qa-artifact/interactive-traces/trace.zip"]
         )
 
+    def test_preserves_deterministic_and_interactive_traces_when_agent_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            e2e_trace = root / "test-results" / "booking" / "trace.zip"
+            interactive_trace = (
+                root / "qa-artifact" / "interactive-traces" / "trace.zip"
+            )
+            e2e_trace.parent.mkdir(parents=True)
+            interactive_trace.parent.mkdir(parents=True)
+            e2e_trace.write_bytes(b"e2e trace")
+            interactive_trace.write_bytes(b"interactive trace")
+
+            result = build_result(
+                head_sha=HEAD_SHA,
+                setup_outcomes=["success"],
+                e2e_outcome="success",
+                restart_outcome="success",
+                agent_outcome="failure",
+                results_dir=e2e_trace.parents[1],
+                interactive_results_dir=interactive_trace.parent,
+            )
+
+        self.assertEqual(result["classification"], "agent_failed")
+        self.assertEqual(
+            result["traces"],
+            [
+                "qa-artifact/interactive-traces/trace.zip",
+                "test-results/booking/trace.zip",
+            ],
+        )
+
     def test_scenario_failure_is_informational_and_distinct_from_agent_failure(self) -> None:
         agent_report = parse_qa_result(
             json.dumps(valid_agent_result(failure=True)),

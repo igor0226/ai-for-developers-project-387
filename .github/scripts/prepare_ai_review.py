@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_review import build_review_prompt
+from issue_references import linked_issue_numbers
 
 _DIFF_HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -87,16 +88,6 @@ def _changed_diff_lines(diff: str) -> set[tuple[str, str, int]]:
     return changed
 
 
-def _linked_issue_numbers(title: str, body: str) -> list[int]:
-    text = f"{title}\n{body}"
-    return list(
-        dict.fromkeys(
-                int(match)
-                for match in re.findall(r"(?<![\w/])#([1-9]\d*)", text)
-        )
-    )
-
-
 def _ci_context(repository: str, head_sha: str) -> list[dict[str, Any]]:
     checks_response = _gh_api(
         f"repos/{repository}/commits/{head_sha}/check-runs?per_page=100"
@@ -146,8 +137,10 @@ def prepare_prompt(
     commit_context = _git_commit_context(head_sha)
     ci_context = _ci_context(repository, head_sha)
     specifications: list[str] = []
-    for issue_number in _linked_issue_numbers(
-        pull_request.get("title", ""), pull_request.get("body", "")
+    for issue_number in linked_issue_numbers(
+        pull_request.get("title", ""),
+        pull_request.get("body", ""),
+        repository,
     ):
         issue = _gh_api(f"repos/{repository}/issues/{issue_number}")
         if "pull_request" not in issue:
