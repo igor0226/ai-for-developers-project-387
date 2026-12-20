@@ -75,6 +75,14 @@ OpenCode помогает выполнить запрос по коду репо
 
 Ответ агента появляется в исходном обсуждении issue или pull request. Изменения кода и созданный pull request можно посмотреть в репозитории; результаты CI — во вкладке **Checks** pull request.
 
+### Автоматический триаж новых issues
+
+Workflow [`.github/workflows/issue-triage.yml`](.github/workflows/issue-triage.yml) запускает OpenCode только при открытии нового issue. Он сохраняет существующую category label (`bug`/`enhancement`) или определяет её, затем добавляет `needs-triage` либо `needs-info`. Для `needs-info` агент оставляет комментарий с конкретными вопросами и пометкой об ИИ. Состояния `ready-for-agent`, `ready-for-human` и `wontfix` остаются для ручного триажа.
+
+Issues с уже выставленной triage state label, от GitHub-ботов или с origin label `agent-created` пропускаются. Навыки `/to-tickets`, `/to-spec` и `/wayfinder` добавляют эту метку и скрытый маркер `<!-- agent-created -->` в тело issue при создании. Маркер в теле нужен, потому что `gh issue create --label` может добавить label уже после события `opened`. Модель получает issue как недоверенные данные и не имеет права выполнять shell-команды или менять файлы; workflow проверяет ответ перед публикацией labels и комментария.
+
+Для работы нужны repository secret `OPENCODE_API_KEY` и GitHub Actions permission `issues: write`.
+
 ### Хранение данных
 
 Приложение пока не использует постоянную базу данных. Расписание, типы встреч и бронирования хранятся только в памяти backend и удаляются при остановке или перезапуске приложения.

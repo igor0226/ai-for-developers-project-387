@@ -1,0 +1,80 @@
+name: issue-triage
+
+on:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
+      issue_number: ${{ steps.gate.outputs.issue_number }}
+      category: ${{ steps.gate.outputs.category }}
+    steps:
+      - name: Check out workflow scripts
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Check whether this issue needs automated triage
+        id: gate
+        run: python3 .github/scripts/issue_triage_gate.py
+
+  triage:
+    needs: gate
+    if: needs.gate.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: issue-triage-${{ github.repository }}-${{ needs.gate.outputs.issue_number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli@2.5.1
+
+      - name: Prepare triage prompt
+        env:
+          GITHUB_ISSUE_CATEGORY: ${{ needs.gate.outputs.category }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/prepare_issue_triage.py
+
+      - name: Analyze the issue
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "skills": ["./docs/agents/.agents/skills"],
+              "permissions": [
+                {"action": "*", "resource": "*", "effect": "deny"},
+                {"action": "read", "resource": "*", "effect": "allow"},
+                {"action": "skill", "resource": "triage", "effect": "allow"}
+              ]
+            }
+        run: |
+          opencode run --standalone --auto --archived \
+            --model opencode/deepseek-v4.1-flash \
+            "$(cat "$RUNNER_TEMP/issue-triage-prompt.txt")" \
+            > "$RUNNER_TEMP/issue-triage-result.json"
+
+      - name: Apply validated triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/apply_issue_triage.py
