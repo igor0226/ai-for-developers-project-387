@@ -41,6 +41,10 @@ jobs:
     needs: gate
     if: needs.gate.outputs.eligible == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: opencode-${{ github.repository }}-${{ needs.gate.outputs.number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
