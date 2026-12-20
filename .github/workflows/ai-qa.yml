@@ -1,0 +1,275 @@
+name: ai-qa
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    uses: ./.github/workflows/ai-workflow-admission.yml
+    with:
+      workflow: qa
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+  qa:
+    needs: admission
+    if: needs.admission.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ai-qa-${{ github.repository }}-${{ needs.admission.outputs.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    outputs:
+      classification: ${{ steps.render-report.outputs.classification || steps.result.outputs.classification || steps.checkout-failure-result.outputs.classification }}
+      e2e_outcome: ${{ steps.render-report.outputs.e2e_outcome || steps.result.outputs.e2e_outcome || steps.checkout-failure-result.outputs.e2e_outcome }}
+      restart_outcome: ${{ steps.render-report.outputs.restart_outcome || steps.result.outputs.restart_outcome || steps.checkout-failure-result.outputs.restart_outcome }}
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
+      report: ${{ steps.render-report.outputs.report }}
+    steps:
+      - name: Prepare evidence directory
+        run: mkdir -p qa-artifact test-results
+
+      - name: Check out the exact pull request head
+        id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.admission.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Set up mise
+        id: mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.5
+          install: false
+
+      - name: Trust project tools
+        id: trust
+        if: steps.mise.outcome == 'success'
+        run: mise trust --yes
+        continue-on-error: true
+
+      - name: Install project tools
+        id: toolchain
+        if: steps.trust.outcome == 'success'
+        run: mise install --locked
+        continue-on-error: true
+
+      - name: Install Playwright Chromium and system dependencies
+        id: browser
+        if: steps.toolchain.outcome == 'success'
+        run: pnpm exec playwright install --with-deps chromium
+        continue-on-error: true
+
+      - name: Build the application from the checked-out head
+        id: image
+        if: steps.browser.outcome == 'success'
+        run: docker build --tag calendar-booking-qa:${{ needs.admission.outputs.head_sha }} .
+        continue-on-error: true
+
+      - name: Start the isolated application for deterministic E2E
+        id: initial-app
+        if: steps.image.outcome == 'success'
+        run: |
+          docker run --detach --rm --name calendar-booking-qa \
+            --publish 127.0.0.1:8080:8080 \
+            calendar-booking-qa:${{ needs.admission.outputs.head_sha }}
+
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then
+              echo "The isolated application is healthy"
+              exit 0
+            fi
+            if ! docker inspect --format='{{.State.Running}}' calendar-booking-qa | grep --quiet true; then
+              docker logs calendar-booking-qa
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker logs calendar-booking-qa
+          echo "The isolated application did not become healthy within 120 seconds" >&2
+          exit 1
+        continue-on-error: true
+
+      - name: Run deterministic booking and stale-slot E2E with tracing
+        id: e2e
+        if: steps.initial-app.outcome == 'success'
+        run: pnpm exec playwright test --trace on
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+        continue-on-error: true
+
+      - name: Stop the E2E application
+        if: always()
+        run: docker stop calendar-booking-qa || true
+        continue-on-error: true
+
+      - name: Restart the application with clean in-memory state
+        id: clean-restart
+        if: always() && steps.initial-app.outcome == 'success'
+        run: |
+          docker run --detach --rm --name calendar-booking-qa \
+            --publish 127.0.0.1:8080:8080 \
+            calendar-booking-qa:${{ needs.admission.outputs.head_sha }}
+
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then
+              echo "The clean application instance is healthy"
+              exit 0
+            fi
+            if ! docker inspect --format='{{.State.Running}}' calendar-booking-qa | grep --quiet true; then
+              docker logs calendar-booking-qa
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker logs calendar-booking-qa
+          echo "The clean application instance did not become healthy within 120 seconds" >&2
+          exit 1
+        continue-on-error: true
+
+      - name: Record checked SHA, outcome, and traces
+        id: result
+        if: always()
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          SETUP_OUTCOMES: ${{ steps.checkout.outcome }},${{ steps.mise.outcome }},${{ steps.trust.outcome }},${{ steps.toolchain.outcome }},${{ steps.browser.outcome }},${{ steps.image.outcome }},${{ steps.initial-app.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          RESTART_OUTCOME: ${{ steps.clean-restart.outcome }}
+          AGENT_OUTCOME: not_run
+        run: |
+          python3 .github/scripts/ai_qa_result.py \
+            --head-sha "$HEAD_SHA" \
+            --setup-outcomes "$SETUP_OUTCOMES" \
+            --e2e-outcome "$E2E_OUTCOME" \
+            --restart-outcome "$RESTART_OUTCOME" \
+            --agent-outcome "$AGENT_OUTCOME" \
+            --results-dir test-results \
+            --output qa-artifact/result.json >> "$GITHUB_OUTPUT"
+
+      - name: Record infrastructure failure if checkout failed
+        id: checkout-failure-result
+        if: always() && steps.checkout.outcome != 'success'
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+        run: |
+          python3 - "$HEAD_SHA" <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import sys
+          from pathlib import Path
+
+          head_sha = sys.argv[1]
+          result = {
+              "head_sha": head_sha,
+              "classification": "infra",
+              "e2e_outcome": "not_run",
+              "restart_outcome": "not_run",
+              "agent_outcome": "not_run",
+              "traces": [],
+          }
+          Path("qa-artifact/result.json").write_text(f"{json.dumps(result, indent=2)}\n")
+          print("classification=infra")
+          print("e2e_outcome=not_run")
+          print("restart_outcome=not_run")
+          PY
+
+      - name: Upload QA evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ai-qa-${{ needs.admission.outputs.number }}-${{ needs.admission.outputs.head_sha }}
+          path: |
+            qa-artifact/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Render report with artifact and workflow links
+        id: render-report
+        if: always() && steps.checkout.outcome == 'success' && steps.result.outcome == 'success'
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          SETUP_OUTCOMES: ${{ steps.checkout.outcome }},${{ steps.mise.outcome }},${{ steps.trust.outcome }},${{ steps.toolchain.outcome }},${{ steps.browser.outcome }},${{ steps.image.outcome }},${{ steps.initial-app.outcome }},${{ steps.upload.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          RESTART_OUTCOME: ${{ steps.clean-restart.outcome }}
+          AGENT_OUTCOME: not_run
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 .github/scripts/ai_qa_result.py \
+            --head-sha "$HEAD_SHA" \
+            --setup-outcomes "$SETUP_OUTCOMES" \
+            --e2e-outcome "$E2E_OUTCOME" \
+            --restart-outcome "$RESTART_OUTCOME" \
+            --agent-outcome "$AGENT_OUTCOME" \
+            --results-dir test-results \
+            --output qa-artifact/result.json \
+            --artifact-url "$ARTIFACT_URL" \
+            --run-url "$RUN_URL" \
+            --github-output "$GITHUB_OUTPUT" \
+            --github-step-summary "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [admission, qa]
+    if: always() && needs.admission.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Publish the informational QA result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.admission.outputs.number }}
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          QA_JOB_RESULT: ${{ needs.qa.result }}
+          CLASSIFICATION: ${{ needs.qa.outputs.classification }}
+          E2E_OUTCOME: ${{ needs.qa.outputs.e2e_outcome }}
+          RESTART_OUTCOME: ${{ needs.qa.outputs.restart_outcome }}
+          REPORT: ${{ needs.qa.outputs.report }}
+          ARTIFACT_URL: ${{ needs.qa.outputs.artifact_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          classification="${CLASSIFICATION:-infra}"
+          if [ "$QA_JOB_RESULT" != "success" ]; then
+            classification=infra
+          fi
+          artifact_url="${ARTIFACT_URL:-unavailable (artifact upload failed)}"
+          report="${REPORT:-$(cat <<EOF
+          ## AI QA result
+
+          - **Result:** \`$classification\`
+          - **Checked head SHA:** \`$HEAD_SHA\`
+          - **Deterministic E2E:** \`${E2E_OUTCOME:-not_run}\`
+          - **Clean application restart:** \`${RESTART_OUTCOME:-not_run}\`
+          - **Interactive agent:** \`not_run\`
+          - **Artifact:** [Download QA evidence]($artifact_url)
+          - **Workflow run:** [Open workflow run]($RUN_URL)
+
+          This result is informational and does not block merging.
+          EOF
+          )}"
+
+          printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if ! gh issue comment "$PR_NUMBER" --body "$report"; then
+            {
+              echo
+              echo "### Reporting classification"
+              echo
+              echo "The PR comment could not be published because the GitHub API request failed; classification: \`infra\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
