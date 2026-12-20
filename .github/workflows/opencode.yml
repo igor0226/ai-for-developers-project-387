@@ -86,4 +86,4 @@ jobs:
           }'
         run: |
           prompt="$(cat "$RUNNER_TEMP/opencode-prompt.txt")"
-          opencode run --standalone --auto --archived --model opencode/gpt-6.2-sol "$prompt"
+          opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "$prompt"
