@@ -1,9 +1,10 @@
 import json
 import os
 import re
-import subprocess
 from pathlib import Path
 from typing import Any, Callable
+
+from github_api import gh_api as _gh_api
 
 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -173,20 +174,6 @@ def evaluate_request(
     }
 
 
-def _gh_api(*arguments: str) -> str:
-    result = subprocess.run(
-        ["gh", "api", *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout
-
-
-def _pull_request_for_event(event_name: str, event: dict[str, Any]) -> int | None:
-    return pull_request_number(event_name, event)
-
-
 def _pull_request_comments(repository: str, number: int) -> list[dict[str, Any]]:
     response = json.loads(
         _gh_api(
@@ -243,7 +230,7 @@ def main() -> None:
     with Path(os.environ["GITHUB_EVENT_PATH"]).open(encoding="utf-8") as event_file:
         event = json.load(event_file)
 
-    number = _pull_request_for_event(event_name, event)
+    number = pull_request_number(event_name, event)
     if number is None:
         _write_outputs(eligible="false")
         print("Event is not associated with a pull request; skipping.")

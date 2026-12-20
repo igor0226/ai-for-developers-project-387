@@ -1,7 +1,7 @@
 import json
-import subprocess
 from typing import Any
 
+from github_api import gh_api as _gh_api
 from linked_issue_specs import linked_issue_specifications
 
 
@@ -170,16 +170,6 @@ def parse_qa_result(
         "trace_paths": trace_paths,
         "scenarios": [by_id[identifier] for identifier, _ in CALENDAR_SCENARIOS],
     }
-
-
-def _gh_api(*arguments: str) -> str:
-    result = subprocess.run(
-        ["gh", "api", *arguments],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return result.stdout
 
 
 def prepare_prompt(
