@@ -1,0 +1,183 @@
+name: ai-review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  admission:
+    uses: ./.github/workflows/ai-workflow-admission.yml
+    with:
+      workflow: review
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+  review:
+    needs: admission
+    if: needs.admission.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the exact admitted PR head
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.admission.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Verify checked-out SHA
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+        run: test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+
+      - name: Prepare review context
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.admission.outputs.number }}
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/prepare_ai_review.py
+
+      - name: Install OpenCode
+        id: install
+        run: npm install --global @opencode/cli@2.5.1
+
+      - name: Install enforced read-only command wrappers
+        run: python3 .github/scripts/install_review_readonly_tools.py
+
+      - name: Run read-only reviewer
+        id: model
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "$schema": "https://opencode.ai/config.json",
+              "permissions": [
+                {"action":"*","resource":"*","effect":"deny"},
+                {"action":"read","resource":"*","effect":"allow"},
+                {"action":"glob","resource":"*","effect":"allow"},
+                {"action":"grep","resource":"*","effect":"allow"},
+                {"action":"shell","resource":"gh pr view *","effect":"allow"},
+                {"action":"shell","resource":"gh pr diff *","effect":"allow"},
+                {"action":"shell","resource":"gh pr checks *","effect":"allow"},
+                {"action":"shell","resource":"gh issue view *","effect":"allow"},
+                {"action":"shell","resource":"gh run view *","effect":"allow"},
+                {"action":"shell","resource":"gh api --paginate repos/*/issues/*/comments","effect":"allow"},
+                {"action":"shell","resource":"gh api --paginate repos/*/pulls/*/comments","effect":"allow"},
+                {"action":"shell","resource":"gh api --paginate repos/*/pulls/*/reviews","effect":"allow"},
+                {"action":"shell","resource":"git diff *","effect":"allow"},
+                {"action":"shell","resource":"git log *","effect":"allow"},
+                {"action":"shell","resource":"git show *","effect":"allow"},
+                {"action":"shell","resource":"git status *","effect":"allow"}
+              ]
+            }
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set +e
+          timeout 20m opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "$(cat "$RUNNER_TEMP/ai-review-prompt.txt")" > "$RUNNER_TEMP/ai-review-raw.json"
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "classification=agent_failed" >> "$GITHUB_OUTPUT"
+            echo "AI review classification: agent_failed (reviewer exited with status $status)." >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+
+      - name: Validate structured review
+        id: validate
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/validate_ai_review.py
+
+      - name: Upload validated review for the publisher
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-review-request
+          path: ${{ runner.temp }}/ai-review-request.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Classify model output failure
+        if: failure() && steps.model.outcome == 'success' && steps.validate.outcome == 'failure'
+        run: |
+          echo "AI review classification: agent_failed (invalid or incomplete structured output)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Classify review infrastructure failure
+        if: failure() && steps.model.outcome != 'failure' && steps.validate.outcome != 'failure'
+        run: |
+          echo "AI review classification: infra (runner, setup, secret, checkout, or GitHub API failure)." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: [admission, review]
+    if: needs.admission.outputs.eligible == 'true' && needs.review.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download validated review request
+        uses: actions/download-artifact@v4
+        with:
+          name: ai-review-request
+          path: ${{ runner.temp }}/ai-review
+
+      - name: Publish comment-only GitHub review
+        id: publish
+        uses: actions/github-script@v8
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.admission.outputs.number }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const request = JSON.parse(fs.readFileSync(
+              `${process.env.RUNNER_TEMP}/ai-review/ai-review-request.json`,
+              "utf8",
+            ));
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pull_number = Number(process.env.PR_NUMBER);
+            const current = await github.rest.pulls.get({
+              owner, repo, pull_number,
+            });
+            if (current.data.head.sha !== process.env.HEAD_SHA) {
+              core.notice("PR head changed before publication; skipping stale review.");
+              return;
+            }
+            if (
+              request.commit_id !== process.env.HEAD_SHA ||
+              request.event !== "COMMENT"
+            ) {
+              throw new Error("Review payload does not match the admitted SHA or COMMENT event.");
+            }
+            await github.rest.pulls.createReview({
+              owner, repo, pull_number, ...request,
+            });
+            core.summary.addHeading("AI review published");
+            core.summary.addRaw(`Reviewed head SHA: \`${process.env.HEAD_SHA}\``);
+            await core.summary.write();
+
+      - name: Classify publisher infrastructure failure
+        if: failure()
+        run: |
+          echo "AI review classification: infra (GitHub review publication failed)." >> "$GITHUB_STEP_SUMMARY"

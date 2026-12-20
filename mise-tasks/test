@@ -3,3 +3,4 @@ set -euo pipefail
 
 pnpm --dir frontend test
 ./backend/gradlew -p backend test
+python3 -m unittest discover -s .github/tests -p 'test_*.py'
