@@ -196,6 +196,48 @@ class AdmissionTests(unittest.TestCase):
             {"eligible": "false"},
         )
 
+    def test_review_commands_use_the_current_pr_head_for_both_comment_types(self) -> None:
+        current_pr = pull_request()
+        current_pr["head"]["sha"] = "new-current-head"
+        for event_name in ("issue_comment", "pull_request_review_comment"):
+            with self.subTest(event_name=event_name):
+                result = evaluate_request(
+                    event_name,
+                    comment_event(
+                        event_name=event_name,
+                        body="Please review this update.\n/ai-review",
+                    ),
+                    current_pr,
+                    REPOSITORY,
+                    "review",
+                )
+                self.assertEqual(
+                    result,
+                    {
+                        "eligible": "true",
+                        "number": "19",
+                        "head_ref": "feature/calendar",
+                        "head_sha": "new-current-head",
+                    },
+                )
+
+        for body in (
+            "Please run /ai-review",
+            "I mentioned /ai-review in passing",
+            "/ai-qa",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    evaluate_request(
+                        "issue_comment",
+                        comment_event(body=body),
+                        current_pr,
+                        REPOSITORY,
+                        "review",
+                    ),
+                    {"eligible": "false"},
+                )
+
     def test_trusts_repository_roles_and_rejects_untrusted_actors(self) -> None:
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
             with self.subTest(association=association):

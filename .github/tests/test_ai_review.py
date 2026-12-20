@@ -279,6 +279,19 @@ class ReviewPublicationTests(unittest.TestCase):
 
 
 class ReviewWorkflowTests(unittest.TestCase):
+    def test_review_runs_for_both_comment_kinds_in_the_pr_concurrency_group(self) -> None:
+        workflow = (
+            Path(__file__).parents[1] / "workflows" / "ai-review.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("issue_comment:", workflow)
+        self.assertIn("pull_request_review_comment:", workflow)
+        self.assertIn("types: [created]", workflow)
+        self.assertIn(
+            "group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}",
+            workflow,
+        )
+
     def test_review_uses_admission_exact_sha_and_separate_minimal_publisher(self) -> None:
         workflow = (
             Path(__file__).parents[1] / "workflows" / "ai-review.yml"
@@ -301,7 +314,7 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.assertIn("issues: write", workflow)
         self.assertIn("types: [opened, synchronize]", workflow)
         self.assertIn(
-            "group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.run_id }}",
+            "group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}",
             workflow,
         )
         self.assertNotIn("ai-qa-", workflow)
