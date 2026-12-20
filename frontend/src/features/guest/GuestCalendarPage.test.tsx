@@ -65,7 +65,26 @@ function openBookingPage() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "geolocation");
 });
+
+function stubGeolocation({ denied = false }: { denied?: boolean } = {}) {
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: {
+      getCurrentPosition: vi.fn<Geolocation["getCurrentPosition"]>((success, failure) => {
+        if (denied) {
+          failure?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
+          return;
+        }
+        success({
+          coords: { latitude: 55.7558, longitude: 37.6173 } as GeolocationCoordinates,
+          timestamp: 1,
+        } as GeolocationPosition);
+      }),
+    },
+  });
+}
 
 describe("guest calendar", () => {
   it("shows loading, active meeting types, and loads availability after type selection", async () => {
@@ -342,6 +361,143 @@ describe("guest calendar", () => {
     openBookingPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось загрузить типы встреч.");
+  });
+
+  it("finds nearby places after slot selection, shows the area, and saves the chosen place", async () => {
+    const requestBodies: string[] = [];
+    vi.stubGlobal(
+      "Request",
+      class {
+        readonly url: string;
+        readonly body: string;
+
+        constructor(input: RequestInfo | URL, init?: RequestInit) {
+          this.url = String(input);
+          this.body = typeof init?.body === "string" ? init.body : "";
+          if (this.body) {
+            requestBodies.push(this.body);
+          }
+        }
+      },
+    );
+    stubGeolocation();
+    const places = Array.from({ length: 11 }, (_, index) => ({
+      id: `place-${index}`,
+      name: `Место ${index}`,
+      address: `ул. Тверская, ${index + 1}`,
+      latitude: 55.756 + index * 0.0001,
+      longitude: 37.6173,
+      type: index % 2 === 0 ? "cafe" : "park",
+      source: "mapbox",
+    }));
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/meeting-places")) {
+        return Promise.resolve(jsonResponse({ area: "Москва", places }));
+      }
+      if (url.includes("/bookings")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              bookingId: "booking-place",
+              meetingTypeSnapshot: {
+                id: "intro",
+                title: "Знакомство",
+                duration: 20,
+              },
+              guestProfileId: "guest-profile",
+              startAt: "2026-12-14T09:05:00+05:30",
+              endAt: "2026-12-14T09:25:00+05:30",
+              meetingPlace: places[0],
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", "/booking");
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Знакомство.*20 минут/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
+    expect(screen.queryByText("Место встречи")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "09:05" }));
+
+    expect(
+      await screen.findByText("Вот какие места могут подойти для видеовстречи в Москва"),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining(
+            "/api/v1/guest/meeting-places?latitude=55.7558&longitude=37.6173",
+          ),
+        }),
+      ),
+    );
+    const foundList = screen.getByRole("list", { name: "Найденные места" });
+    expect(within(foundList).getAllByRole("button")).toHaveLength(10);
+    expect(within(foundList).queryByText("Место 10")).not.toBeInTheDocument();
+
+    const firstPlace = within(foundList).getByRole("button", { name: /Место 0/ });
+    fireEvent.click(firstPlace);
+    expect(firstPlace).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+    const bookingBody = requestBodies
+      .map((body) => JSON.parse(body) as { meetingPlace?: unknown })
+      .find((body) => body.meetingPlace);
+    expect(bookingBody?.meetingPlace).toEqual(places[0]);
+    expect(screen.getByText(/Место встречи: Кафе · Место 0, ул. Тверская, 1/)).toBeVisible();
+  });
+
+  it("keeps booking available when geolocation is denied", async () => {
+    stubGeolocation({ denied: true });
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/bookings")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              bookingId: "booking-no-place",
+              meetingTypeSnapshot: { id: "intro", title: "Знакомство", duration: 20 },
+              guestProfileId: "guest-profile",
+              startAt: "2026-12-14T09:05:00+05:30",
+              endAt: "2026-12-14T09:25:00+05:30",
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    openBookingPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Знакомство.*20 минут/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "09:05" }));
+
+    expect(
+      await screen.findByText(/Доступ к геолокации запрещён/, { selector: "p" }),
+    ).toBeVisible();
+    expect(
+      fetchMock.mock.calls.some(([input]) => requestUrl(input).includes("/meeting-places")),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
   });
 
   it("shows a clear error when availability cannot be loaded", async () => {

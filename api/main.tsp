@@ -22,6 +22,18 @@ op getGuestAvailability(
   @query meetingTypeId: MeetingTypeId,
 ): AvailabilityWindow | BadRequestResponse | NotFoundResponse;
 
+@route("/api/v1/guest/meeting-places")
+@get
+/**
+ * Public guest URL; searches the predefined place types near the supplied
+ * coordinates using Mapbox Search Box API within a 2 km radius and returns up
+ * to 10 nearest places. The response area is the detected locality or region.
+ */
+op searchGuestMeetingPlaces(
+  @query latitude: float64,
+  @query longitude: float64,
+): MeetingPlacesResponse | BadRequestResponse | PlacesUnavailableResponse;
+
 @route("/api/v1/guest/bookings")
 @post
 /**
@@ -184,6 +196,51 @@ model CreateBookingRequest {
   meetingTypeId: MeetingTypeId;
   /** Must be one of the currently available starts and use the owner's offset. */
   startAt: OwnerTimestamp;
+  /** Optional physical meeting place selected by the guest. */
+  meetingPlace?: MeetingPlace;
+}
+
+enum MeetingPlaceType {
+  cafe,
+  park,
+  restaurant,
+  beach,
+}
+
+/** A physical place where the guest can sit with a laptop and join the call. */
+model MeetingPlace {
+  @minLength(1)
+  @maxLength(256)
+  id: string;
+  @minLength(1)
+  @maxLength(200)
+  name: string;
+  @maxLength(500)
+  address?: string;
+  @minValue(-90)
+  @maxValue(90)
+  latitude: float64;
+  @minValue(-180)
+  @maxValue(180)
+  longitude: float64;
+  type: MeetingPlaceType;
+  source: "mapbox";
+}
+
+model MeetingPlacesResponse {
+  /** Detected locality or region for the guest's coordinates when available. */
+  area?: string;
+  places: MeetingPlace[];
+}
+
+model PlacesUnavailableResponse {
+  @statusCode statusCode: 503;
+  @body body: PlacesUnavailableError;
+}
+
+model PlacesUnavailableError {
+  code: "PLACES_UNAVAILABLE";
+  message: string;
 }
 
 /**
@@ -199,6 +256,8 @@ model Booking {
   startAt: OwnerTimestamp;
   /** Computed by the service from startAt and the snapshotted duration. */
   endAt: OwnerTimestamp;
+  /** Optional physical meeting place selected by the guest. */
+  meetingPlace?: MeetingPlace;
 }
 
 model MeetingTypeSnapshot {

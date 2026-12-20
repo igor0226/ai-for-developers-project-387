@@ -5,6 +5,8 @@ export type CalendarEntry = {
   label: string;
   startTime: string;
   endTime?: string;
+  placeName?: string;
+  placeAddress?: string;
 };
 
 export type CalendarDate = {
@@ -220,7 +222,15 @@ function OwnerCalendar({ dates }: Pick<SharedCalendarProps, "dates">) {
               {day.entries.map((entry) => (
                 <li key={entry.id}>
                   <article className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h3 className="font-semibold tracking-tight">{entry.label}</h3>
+                    <div>
+                      <h3 className="font-semibold tracking-tight">{entry.label}</h3>
+                      {entry.placeName ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Место встречи: {entry.placeName}
+                          {entry.placeAddress ? `, ${entry.placeAddress}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
                     <p className="text-sm font-medium tabular-nums">
                       {entry.startTime}–{entry.endTime}
                     </p>

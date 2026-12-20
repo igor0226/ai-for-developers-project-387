@@ -1,5 +1,8 @@
 FROM node:26-bookworm-slim AS frontend-build
 
+ARG VITE_MAPBOX_ACCESS_TOKEN
+ENV VITE_MAPBOX_ACCESS_TOKEN=$VITE_MAPBOX_ACCESS_TOKEN
+
 WORKDIR /workspace
 
 RUN npm install --global pnpm@12.26.0

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateGuestBookingData, CreateGuestBookingErrors, CreateGuestBookingResponses, CreateOwnerMeetingTypeData, CreateOwnerMeetingTypeErrors, CreateOwnerMeetingTypeResponses, GetGuestAvailabilityData, GetGuestAvailabilityErrors, GetGuestAvailabilityResponses, GetHealthData, GetHealthResponses, GetOwnerAvailabilityData, GetOwnerAvailabilityResponses, ListGuestMeetingTypesData, ListGuestMeetingTypesResponses, ListOwnerMeetingTypesData, ListOwnerMeetingTypesResponses, ListUpcomingOwnerBookingsData, ListUpcomingOwnerBookingsResponses, ReplaceOwnerAvailabilityData, ReplaceOwnerAvailabilityErrors, ReplaceOwnerAvailabilityResponses, UpdateOwnerMeetingTypeData, UpdateOwnerMeetingTypeErrors, UpdateOwnerMeetingTypeResponses } from './types.gen';
+import type { CreateGuestBookingData, CreateGuestBookingErrors, CreateGuestBookingResponses, CreateOwnerMeetingTypeData, CreateOwnerMeetingTypeErrors, CreateOwnerMeetingTypeResponses, GetGuestAvailabilityData, GetGuestAvailabilityErrors, GetGuestAvailabilityResponses, GetHealthData, GetHealthResponses, GetOwnerAvailabilityData, GetOwnerAvailabilityResponses, ListGuestMeetingTypesData, ListGuestMeetingTypesResponses, ListOwnerMeetingTypesData, ListOwnerMeetingTypesResponses, ListUpcomingOwnerBookingsData, ListUpcomingOwnerBookingsResponses, ReplaceOwnerAvailabilityData, ReplaceOwnerAvailabilityErrors, ReplaceOwnerAvailabilityResponses, SearchGuestMeetingPlacesData, SearchGuestMeetingPlacesErrors, SearchGuestMeetingPlacesResponses, UpdateOwnerMeetingTypeData, UpdateOwnerMeetingTypeErrors, UpdateOwnerMeetingTypeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -36,6 +36,13 @@ export const createGuestBooking = <ThrowOnError extends boolean = false>(options
         ...options.headers
     }
 });
+
+/**
+ * Public guest URL; searches the predefined place types near the supplied
+ * coordinates using Mapbox Search Box API within a 2 km radius and returns up
+ * to 10 nearest places. The response area is the detected locality or region.
+ */
+export const searchGuestMeetingPlaces = <ThrowOnError extends boolean = false>(options: Options<SearchGuestMeetingPlacesData, ThrowOnError>): RequestResult<SearchGuestMeetingPlacesResponses, SearchGuestMeetingPlacesErrors, ThrowOnError> => (options.client ?? client).get<SearchGuestMeetingPlacesResponses, SearchGuestMeetingPlacesErrors, ThrowOnError>({ url: '/api/v1/guest/meeting-places', ...options });
 
 /**
  * Public guest URL; returns only active meeting types. No authentication is required.

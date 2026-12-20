@@ -73,6 +73,47 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateBookingRequest'
+  /api/v1/guest/meeting-places:
+    get:
+      operationId: searchGuestMeetingPlaces
+      description: |-
+        Public guest URL; searches the predefined place types near the supplied
+        coordinates using Mapbox Search Box API within a 2 km radius and returns up
+        to 10 nearest places. The response area is the detected locality or region.
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+          explode: false
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingPlacesResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacesUnavailableError'
   /api/v1/guest/meeting-types:
     get:
       operationId: listGuestMeetingTypes
@@ -284,6 +325,9 @@ components:
         endAt:
           $ref: '#/components/schemas/OwnerTimestamp'
           description: Computed by the service from startAt and the snapshotted duration.
+        meetingPlace:
+          $ref: '#/components/schemas/MeetingPlace'
+          description: Optional physical meeting place selected by the guest.
       description: |-
         A booking preserves the meeting type's title, optional description, and
         duration as they were when the booking was created. The guest profile is the
@@ -304,6 +348,9 @@ components:
         startAt:
           $ref: '#/components/schemas/OwnerTimestamp'
           description: Must be one of the currently available starts and use the owner's offset.
+        meetingPlace:
+          $ref: '#/components/schemas/MeetingPlace'
+          description: Optional physical meeting place selected by the guest.
     CreateMeetingTypeRequest:
       type: object
       required:
@@ -360,6 +407,63 @@ components:
       type: string
       pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
       description: Local wall-clock time in 24-hour HH:mm form.
+    MeetingPlace:
+      type: object
+      required:
+        - id
+        - name
+        - latitude
+        - longitude
+        - type
+        - source
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 256
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        address:
+          type: string
+          maxLength: 500
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        type:
+          $ref: '#/components/schemas/MeetingPlaceType'
+        source:
+          type: string
+          enum:
+            - mapbox
+      description: A physical place where the guest can sit with a laptop and join the call.
+    MeetingPlaceType:
+      type: string
+      enum:
+        - cafe
+        - park
+        - restaurant
+        - beach
+    MeetingPlacesResponse:
+      type: object
+      required:
+        - places
+      properties:
+        area:
+          type: string
+          description: Detected locality or region for the guest's coordinates when available.
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/MeetingPlace'
     MeetingType:
       type: object
       required:
@@ -431,6 +535,18 @@ components:
       description: |-
         An RFC 3339 timestamp carrying the owner's configured fixed UTC offset.
         The offset is not a time zone and never changes for daylight saving time.
+    PlacesUnavailableError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - PLACES_UNAVAILABLE
+        message:
+          type: string
     ReplaceOwnerAvailabilityRequest:
       type: object
       required:

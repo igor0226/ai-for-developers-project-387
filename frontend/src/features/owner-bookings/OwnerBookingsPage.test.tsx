@@ -13,6 +13,15 @@ const bookings = [
     guestProfileId: "guest-profile",
     startAt: "2026-12-14T00:05:00+14:00",
     endAt: "2026-12-14T00:25:00+14:00",
+    meetingPlace: {
+      id: "place-1",
+      name: "Кафе у парка",
+      address: "ул. Тверская, 1",
+      latitude: 55.7558,
+      longitude: 37.6173,
+      type: "cafe",
+      source: "mapbox",
+    },
   },
   {
     bookingId: "booking-east",
@@ -89,6 +98,9 @@ describe("owner upcoming bookings", () => {
     expect(within(appointments).getByText("15 декабря 2026 г.")).toBeVisible();
     expect(within(appointments).getByText("11:40–12:10")).toBeVisible();
     expect(within(appointments).getByText("Консультация")).toBeVisible();
+    expect(
+      within(appointments).getByText("Место встречи: Кафе у парка, ул. Тверская, 1"),
+    ).toBeVisible();
     expect(within(appointments).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByText("guest-profile")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /отменить|перенести/i })).not.toBeInTheDocument();

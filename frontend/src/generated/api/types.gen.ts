@@ -59,6 +59,10 @@ export type Booking = {
      * Computed by the service from startAt and the snapshotted duration.
      */
     endAt: OwnerTimestamp;
+    /**
+     * Optional physical meeting place selected by the guest.
+     */
+    meetingPlace?: MeetingPlace;
 };
 
 /**
@@ -72,6 +76,10 @@ export type CreateBookingRequest = {
      * Must be one of the currently available starts and use the owner's offset.
      */
     startAt: OwnerTimestamp;
+    /**
+     * Optional physical meeting place selected by the guest.
+     */
+    meetingPlace?: MeetingPlace;
 };
 
 /**
@@ -107,6 +115,29 @@ export type InvalidRequestError = {
  * Local wall-clock time in 24-hour HH:mm form.
  */
 export type LocalTime = string;
+
+/**
+ * A physical place where the guest can sit with a laptop and join the call.
+ */
+export type MeetingPlace = {
+    id: string;
+    name: string;
+    address?: string;
+    latitude: number;
+    longitude: number;
+    type: MeetingPlaceType;
+    source: 'mapbox';
+};
+
+export type MeetingPlaceType = 'cafe' | 'park' | 'restaurant' | 'beach';
+
+export type MeetingPlacesResponse = {
+    /**
+     * Detected locality or region for the guest's coordinates when available.
+     */
+    area?: string;
+    places: Array<MeetingPlace>;
+};
 
 export type MeetingType = {
     id: MeetingTypeId;
@@ -145,6 +176,11 @@ export type OwnerAvailability = {
  * The offset is not a time zone and never changes for daylight saving time.
  */
 export type OwnerTimestamp = string;
+
+export type PlacesUnavailableError = {
+    code: 'PLACES_UNAVAILABLE';
+    message: string;
+};
 
 export type ReplaceOwnerAvailabilityRequest = {
     utcOffset: FixedUtcOffset;
@@ -249,6 +285,38 @@ export type CreateGuestBookingResponses = {
 };
 
 export type CreateGuestBookingResponse = CreateGuestBookingResponses[keyof CreateGuestBookingResponses];
+
+export type SearchGuestMeetingPlacesData = {
+    body?: never;
+    path?: never;
+    query: {
+        latitude: number;
+        longitude: number;
+    };
+    url: '/api/v1/guest/meeting-places';
+};
+
+export type SearchGuestMeetingPlacesErrors = {
+    /**
+     * The server could not understand the request due to invalid syntax.
+     */
+    400: InvalidRequestError;
+    /**
+     * Service unavailable.
+     */
+    503: PlacesUnavailableError;
+};
+
+export type SearchGuestMeetingPlacesError = SearchGuestMeetingPlacesErrors[keyof SearchGuestMeetingPlacesErrors];
+
+export type SearchGuestMeetingPlacesResponses = {
+    /**
+     * The request has succeeded.
+     */
+    200: MeetingPlacesResponse;
+};
+
+export type SearchGuestMeetingPlacesResponse = SearchGuestMeetingPlacesResponses[keyof SearchGuestMeetingPlacesResponses];
 
 export type ListGuestMeetingTypesData = {
     body?: never;

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
-import type { AvailabilityWindow, Booking, MeetingType } from "@/generated/api/types.gen";
+import type {
+  AvailabilityWindow,
+  Booking,
+  MeetingPlace,
+  MeetingType,
+} from "@/generated/api/types.gen";
 import {
   createGuestBookingRequest,
   fetchGuestAvailability,
@@ -8,6 +13,8 @@ import {
   SlotUnavailableError,
 } from "./guestApi";
 import { SharedCalendar, type CalendarDate } from "../calendar/SharedCalendar";
+import { MeetingPlacesPicker } from "../meeting-places/MeetingPlacesPicker";
+import { formatMeetingPlaceType } from "../meeting-places/meetingPlacesApi";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -36,6 +43,7 @@ export function GuestCalendarPage() {
   const [availabilityError, setAvailabilityError] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<MeetingPlace | null>(null);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [bookingState, setBookingState] = useState<"idle" | "submitting" | "conflict" | "error">(
     "idle",
@@ -70,6 +78,7 @@ export function GuestCalendarPage() {
     setSelectedType(meetingType);
     setSelectedDate(null);
     setSelectedStart(null);
+    setSelectedPlace(null);
     setBooking(null);
     setBookingState("idle");
     setAvailability(null);
@@ -100,12 +109,14 @@ export function GuestCalendarPage() {
       const createdBooking = await createGuestBookingRequest({
         meetingTypeId: selectedType.id,
         startAt: selectedStart,
+        meetingPlace: selectedPlace ?? undefined,
       });
       setBooking(createdBooking);
       setBookingState("idle");
     } catch (error) {
       if (error instanceof SlotUnavailableError) {
         setSelectedStart(null);
+        setSelectedPlace(null);
         setBookingState("conflict");
       } else {
         setBookingState("error");
@@ -121,6 +132,7 @@ export function GuestCalendarPage() {
     setBookingState("idle");
     setSelectedDate(null);
     setSelectedStart(null);
+    setSelectedPlace(null);
     try {
       const window = await fetchGuestAvailability(selectedType.id);
       setAvailability(window);
@@ -257,6 +269,7 @@ export function GuestCalendarPage() {
                   onDateSelect={(date) => {
                     setSelectedDate(date);
                     setSelectedStart(null);
+                    setSelectedPlace(null);
                   }}
                   onEntrySelect={(entry) => setSelectedStart(entry.id)}
                   selectedDate={selectedDate}
@@ -286,6 +299,12 @@ export function GuestCalendarPage() {
                             : "Подтвердить бронирование"}
                         </button>
                       </div>
+                    )}
+                    {selectedStart && (
+                      <MeetingPlacesPicker
+                        onSelect={setSelectedPlace}
+                        selectedPlace={selectedPlace}
+                      />
                     )}
                     {bookingState === "conflict" && (
                       <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -333,6 +352,13 @@ export function GuestCalendarPage() {
               {formatOwnerDate(booking.startAt.slice(0, 10))}, {formatOwnerTime(booking.startAt)}–
               {formatOwnerTime(booking.endAt)}
             </p>
+            {booking.meetingPlace ? (
+              <p className="mt-3 text-sm text-emerald-900">
+                Место встречи: {formatMeetingPlaceType(booking.meetingPlace.type)} ·{" "}
+                {booking.meetingPlace.name}
+                {booking.meetingPlace.address ? `, ${booking.meetingPlace.address}` : ""}
+              </p>
+            ) : null}
             <p className="mt-3 text-xs text-emerald-800">Номер бронирования: {booking.bookingId}</p>
           </section>
         )}

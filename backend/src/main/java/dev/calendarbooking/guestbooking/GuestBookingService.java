@@ -7,6 +7,7 @@ import dev.calendarbooking.booking.Booking;
 import dev.calendarbooking.booking.Booking.MeetingTypeSnapshot;
 import dev.calendarbooking.booking.BookingIntervalProvider;
 import dev.calendarbooking.booking.CreateBookingRequest;
+import dev.calendarbooking.meetingplace.MeetingPlace;
 import dev.calendarbooking.meetingtype.MeetingType;
 import dev.calendarbooking.meetingtype.MeetingTypeId;
 import dev.calendarbooking.meetingtype.MeetingTypeNotFoundException;
@@ -77,6 +78,7 @@ public class GuestBookingService {
                         .findFirst()
                         .orElseThrow(
                                 () -> new MeetingTypeNotFoundException(request.meetingTypeId()));
+        MeetingPlace meetingPlace = validateMeetingPlace(request.meetingPlace());
 
         synchronized (bookingIntervalProvider) {
             boolean available =
@@ -101,7 +103,8 @@ public class GuestBookingService {
                                     meetingType.duration()),
                             guestProfileId,
                             request.startAt(),
-                            endAt);
+                            endAt,
+                            meetingPlace);
 
             bookingIntervalProvider.addInterval(startInstant, endInstant);
             bookings.add(booking);
@@ -120,6 +123,46 @@ public class GuestBookingService {
                     .sorted(Comparator.comparing(booking -> toInstant(booking.startAt())))
                     .toList();
         }
+    }
+
+    private static MeetingPlace validateMeetingPlace(MeetingPlace place) {
+        if (place == null) {
+            return null;
+        }
+        if (place.id() == null
+                || place.id().isBlank()
+                || place.id().codePointCount(0, place.id().length()) > 256) {
+            throw new BookingValidationException("A valid meetingPlace.id is required.");
+        }
+        if (place.name() == null
+                || place.name().isBlank()
+                || place.name().codePointCount(0, place.name().length()) > 200) {
+            throw new BookingValidationException("A valid meetingPlace.name is required.");
+        }
+        if (place.address() != null
+                && place.address().codePointCount(0, place.address().length()) > 500) {
+            throw new BookingValidationException(
+                    "meetingPlace.address must contain at most 500 characters.");
+        }
+        if (place.latitude() == null
+                || !Double.isFinite(place.latitude())
+                || place.latitude() < -90.0
+                || place.latitude() > 90.0) {
+            throw new BookingValidationException("A valid meetingPlace.latitude is required.");
+        }
+        if (place.longitude() == null
+                || !Double.isFinite(place.longitude())
+                || place.longitude() < -180.0
+                || place.longitude() > 180.0) {
+            throw new BookingValidationException("A valid meetingPlace.longitude is required.");
+        }
+        if (place.type() == null) {
+            throw new BookingValidationException("A valid meetingPlace.type is required.");
+        }
+        if (!MeetingPlace.SOURCE_MAPBOX.equals(place.source())) {
+            throw new BookingValidationException("meetingPlace.source must be mapbox.");
+        }
+        return place;
     }
 
     private static ParsedStart parseStartAt(String startAt) {

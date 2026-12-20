@@ -103,6 +103,50 @@ class GuestBookingHttpTest {
     }
 
     @Test
+    void guestCanBookWithAnOptionalMeetingPlaceAndOwnerSeesIt() throws Exception {
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                URI.create("http://localhost:" + port + "/api/v1/guest/bookings"))
+                        .header("Content-Type", "application/json")
+                        .POST(
+                                HttpRequest.BodyPublishers.ofString(
+                                        """
+                                        {"meetingTypeId":"%s","startAt":"2026-12-14T12:30:00+05:30","meetingPlace":{"id":"poi-1","name":"Кафе у парка","address":"ул. Тверская, 1","latitude":55.7558,"longitude":37.6173,"type":"cafe","source":"mapbox"}}
+                                        """
+                                                .formatted(twentyMinuteTypeId)))
+                        .build();
+        HttpResponse<String> response =
+                httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.CREATED.value());
+        assertThat(response.body())
+                .contains(
+                        "\"meetingPlace\":{\"id\":\"poi-1\",\"name\":\"Кафе у парка\",\"address\":\"ул. Тверская, 1\",\"latitude\":55.7558,\"longitude\":37.6173,\"type\":\"cafe\",\"source\":\"mapbox\"}");
+        assertThat(getOwnerBookings().body())
+                .contains("\"meetingPlace\":{\"id\":\"poi-1\",\"name\":\"Кафе у парка\"");
+    }
+
+    @Test
+    void guestCannotBookWithAnInvalidMeetingPlace() throws Exception {
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                URI.create("http://localhost:" + port + "/api/v1/guest/bookings"))
+                        .header("Content-Type", "application/json")
+                        .POST(
+                                HttpRequest.BodyPublishers.ofString(
+                                        """
+                                        {"meetingTypeId":"%s","startAt":"2026-12-14T11:05:00+05:30","meetingPlace":{"id":"poi-1","name":"Кафе","latitude":55.7558,"longitude":37.6173,"type":"cafe","source":"other"}}
+                                        """
+                                                .formatted(twentyMinuteTypeId)))
+                        .build();
+        HttpResponse<String> response =
+                httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(response.body()).contains("\"code\":\"INVALID_REQUEST\"");
+    }
+
+    @Test
     void guestReceivesConflictForAStaleRepeatedOrPartiallyOverlappingBooking() throws Exception {
         assertThat(createBooking(twentyMinuteTypeId, "2026-12-14T11:40:00+05:30").statusCode())
                 .isEqualTo(HttpStatus.CREATED.value());

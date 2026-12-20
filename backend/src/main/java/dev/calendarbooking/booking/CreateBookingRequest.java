@@ -1,3 +1,6 @@
 package dev.calendarbooking.booking;
 
-public record CreateBookingRequest(String meetingTypeId, String startAt) {}
+import dev.calendarbooking.meetingplace.MeetingPlace;
+
+public record CreateBookingRequest(
+        String meetingTypeId, String startAt, MeetingPlace meetingPlace) {}
