@@ -349,6 +349,20 @@ class ReviewWorkflowTests(unittest.TestCase):
         )
         self.assertIn("classification=agent_failed", workflow)
         self.assertIn("classification: infra", workflow)
+        run_model = workflow.split("      - name: Run read-only reviewer", maxsplit=1)[
+            1
+        ].split("      - name: Validate structured review", maxsplit=1)[0]
+        self.assertIn('if [ -z "${OPENCODE_API_KEY:-}" ]; then', run_model)
+        self.assertIn('echo "classification=infra" >> "$GITHUB_OUTPUT"', run_model)
+        self.assertIn(
+            "AI review classification: infra (required model credential is unavailable).",
+            run_model,
+        )
+        self.assertLess(
+            run_model.index('if [ -z "${OPENCODE_API_KEY:-}" ]; then'),
+            run_model.index("timeout 20m opencode run"),
+        )
+        self.assertNotIn("$OPENCODE_API_KEY", run_model.replace('"$OPENCODE_API_KEY"', ""))
         self.assertIn("Install enforced read-only command wrappers", workflow)
         model_job = workflow.split("  review:", maxsplit=1)[1].split(
             "  publish:", maxsplit=1

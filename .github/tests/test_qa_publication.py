@@ -57,6 +57,10 @@ class QaPublicationTests(unittest.TestCase):
                     "E2E_OUTCOME": "success",
                     "RESTART_OUTCOME": "success",
                     "AGENT_OUTCOME": "success",
+                    "TRACE_PATHS": (
+                        "qa-artifact/interactive-traces/trace.zip\n"
+                        "test-results/booking/trace.zip"
+                    ),
                     "REPORT": report,
                     "ARTIFACT_URL": "https://example.test/artifact",
                     "RUN_URL": "https://example.test/run",
@@ -93,6 +97,9 @@ class QaPublicationTests(unittest.TestCase):
                     self.assertIn("- **Deterministic E2E:** `success`", summary)
                     self.assertIn("https://example.test/artifact", summary)
                     self.assertIn("https://example.test/run", summary)
+                    self.assertIn("Playwright trace included (2 trace file(s)).", summary)
+                    self.assertIn("qa-artifact/interactive-traces/trace.zip", summary)
+                    self.assertIn("test-results/booking/trace.zip", publication)
                     self.assertIn(
                         "This result is informational and does not block merging.",
                         summary,

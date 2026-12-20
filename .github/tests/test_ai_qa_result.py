@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -272,6 +273,45 @@ class QaResultTests(unittest.TestCase):
         self.assertIn("`guest_books`: **passed** — Observed guest_books.", report)
         self.assertIn("Playwright trace included (1 trace file(s)).", report)
         self.assertIn("qa-artifact/interactive-traces/trace.zip", report)
+
+    def test_fallback_report_includes_traces_from_the_uploaded_artifact(self) -> None:
+        result_script = Path(__file__).parents[1] / "scripts" / "ai_qa_result.py"
+        trace_paths = (
+            "qa-artifact/interactive-traces/trace.zip\n"
+            "test-results/booking/trace.zip"
+        )
+
+        report = subprocess.run(
+            [
+                sys.executable,
+                str(result_script),
+                "--fallback-report",
+                "--head-sha",
+                HEAD_SHA,
+                "--setup-outcomes",
+                "failure",
+                "--e2e-outcome",
+                "failure",
+                "--restart-outcome",
+                "success",
+                "--agent-outcome",
+                "failure",
+                "--artifact-url",
+                "https://example.test/artifact",
+                "--run-url",
+                "https://example.test/run",
+                "--trace-paths",
+                trace_paths,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+        self.assertIn("Playwright trace included (2 trace file(s)).", report)
+        self.assertIn("qa-artifact/interactive-traces/trace.zip", report)
+        self.assertIn("test-results/booking/trace.zip", report)
+        self.assertNotIn("No Playwright trace was produced.", report)
 
 
 if __name__ == "__main__":

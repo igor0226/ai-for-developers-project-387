@@ -96,6 +96,11 @@ jobs:
             }
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
+          if [ -z "${OPENCODE_API_KEY:-}" ]; then
+            echo "classification=infra" >> "$GITHUB_OUTPUT"
+            echo "AI review classification: infra (required model credential is unavailable)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           set +e
           timeout 20m opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "$(cat "$RUNNER_TEMP/ai-review-prompt.txt")" > "$RUNNER_TEMP/ai-review-raw.json"
           status=$?

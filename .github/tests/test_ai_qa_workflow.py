@@ -91,6 +91,9 @@ class QaWorkflowTests(unittest.TestCase):
 
         self.assertIn("run_ai_qa_result.sh result", workflow)
         self.assertIn("run_ai_qa_result.sh report", workflow)
+        self.assertIn("traces: ${{ steps.result.outputs.traces }}", workflow)
+        self.assertIn("TRACE_PATHS: ${{ needs.qa.outputs.traces }}", workflow)
+        self.assertIn('--trace-paths "$TRACE_PATHS"', workflow)
         self.assertNotIn(
             "python3 trusted-tools/.github/scripts/ai_qa_result.py",
             qa_job,

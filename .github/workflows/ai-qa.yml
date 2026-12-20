@@ -38,6 +38,7 @@ jobs:
       e2e_outcome: ${{ steps.render-report.outputs.e2e_outcome || steps.result.outputs.e2e_outcome || steps.checkout-failure-result.outputs.e2e_outcome }}
       restart_outcome: ${{ steps.render-report.outputs.restart_outcome || steps.result.outputs.restart_outcome || steps.checkout-failure-result.outputs.restart_outcome }}
       agent_outcome: ${{ steps.render-report.outputs.agent_outcome || steps.result.outputs.agent_outcome || steps.checkout-failure-result.outputs.agent_outcome }}
+      traces: ${{ steps.result.outputs.traces }}
       artifact_url: ${{ steps.upload.outputs.artifact-url }}
       report: ${{ steps.render-report.outputs.report }}
     steps:
@@ -334,6 +335,7 @@ jobs:
           E2E_OUTCOME: ${{ needs.qa.outputs.e2e_outcome }}
           RESTART_OUTCOME: ${{ needs.qa.outputs.restart_outcome }}
           AGENT_OUTCOME: ${{ needs.qa.outputs.agent_outcome }}
+          TRACE_PATHS: ${{ needs.qa.outputs.traces }}
           REPORT: ${{ needs.qa.outputs.report }}
           ARTIFACT_URL: ${{ needs.qa.outputs.artifact_url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -351,6 +353,7 @@ jobs:
             --e2e-outcome "${E2E_OUTCOME:-not_run}" \
             --restart-outcome "${RESTART_OUTCOME:-not_run}" \
             --agent-outcome "${AGENT_OUTCOME:-not_run}" \
+            --trace-paths "$TRACE_PATHS" \
             --artifact-url "$artifact_url" \
             --run-url "$RUN_URL")}"
 

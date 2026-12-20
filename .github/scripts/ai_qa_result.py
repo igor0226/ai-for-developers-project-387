@@ -172,6 +172,7 @@ def main() -> None:
     parser.add_argument("--run-url")
     parser.add_argument("--fallback-report", action="store_true")
     parser.add_argument("--fallback-classification", default="infra")
+    parser.add_argument("--trace-paths", default="")
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--github-step-summary", type=Path)
     args = parser.parse_args()
@@ -187,6 +188,7 @@ def main() -> None:
                     "e2e_outcome": args.e2e_outcome,
                     "restart_outcome": args.restart_outcome,
                     "agent_outcome": args.agent_outcome,
+                    "traces": args.trace_paths.splitlines(),
                 },
                 artifact_url=args.artifact_url,
                 run_url=args.run_url,
@@ -246,6 +248,10 @@ def main() -> None:
     print(f"e2e_outcome={result['e2e_outcome']}")
     print(f"restart_outcome={result['restart_outcome']}")
     print(f"agent_outcome={result['agent_outcome']}")
+    delimiter = f"AI_QA_TRACES_{uuid4().hex}"
+    print(f"traces<<{delimiter}")
+    print("\n".join(result["traces"]))
+    print(delimiter)
 
     if args.artifact_url is not None and args.run_url is not None:
         report = format_report(
