@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,27 @@ from ai_qa_result import (  # noqa: E402
     build_result,
     format_report,
 )
+from ai_qa import CALENDAR_SCENARIOS, parse_qa_result  # noqa: E402
+
+
+HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+def valid_agent_result(*, failure: bool = False) -> dict[str, object]:
+    return {
+        "checked_sha": HEAD_SHA,
+        "specification_status": "absent",
+        "summary": "Calendar flows were observed.",
+        "trace_paths": ["qa-artifact/interactive-traces/trace.zip"],
+        "scenarios": [
+            {
+                "id": identifier,
+                "status": "failed" if failure and identifier == "pr_feature" else "passed",
+                "observation": f"Observed {identifier}.",
+            }
+            for identifier, _ in CALENDAR_SCENARIOS
+        ],
+    }
 
 
 class QaResultTests(unittest.TestCase):
@@ -45,6 +67,17 @@ class QaResultTests(unittest.TestCase):
 
         self.assertEqual(result["classification"], "infra")
 
+    def test_classifies_missing_model_credentials_as_infrastructure(self) -> None:
+        result = build_result(
+            head_sha=HEAD_SHA,
+            setup_outcomes=["success"],
+            e2e_outcome="success",
+            restart_outcome="success",
+            agent_outcome="infra",
+        )
+
+        self.assertEqual(result["classification"], "infra")
+
     def test_classifies_agent_errors_separately_from_infrastructure(self) -> None:
         result = build_result(
             head_sha="0123456789abcdef0123456789abcdef01234567",
@@ -55,6 +88,85 @@ class QaResultTests(unittest.TestCase):
         )
 
         self.assertEqual(result["classification"], "agent_failed")
+
+    def test_records_all_scenarios_observations_and_interactive_trace(self) -> None:
+        agent_report = parse_qa_result(
+            json.dumps(valid_agent_result()),
+            expected_sha=HEAD_SHA,
+            specification_found=False,
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            interactive_results_dir = (
+                Path(temporary_directory) / "qa-artifact" / "interactive-traces"
+            )
+            interactive_results_dir.mkdir(parents=True)
+            (interactive_results_dir / "trace.zip").write_bytes(b"trace")
+            result = build_result(
+                head_sha=HEAD_SHA,
+                setup_outcomes=["success"],
+                e2e_outcome="success",
+                restart_outcome="success",
+                agent_outcome="success",
+                agent_report=agent_report,
+                results_dir=None,
+                interactive_results_dir=interactive_results_dir,
+            )
+
+        self.assertEqual(result["classification"], "passed")
+        self.assertEqual(result["agent_report"]["specification_status"], "absent")
+        self.assertEqual(result["specification_status"], "absent")
+        self.assertEqual(len(result["agent_report"]["scenarios"]), 7)
+        self.assertEqual(
+            result["traces"], ["qa-artifact/interactive-traces/trace.zip"]
+        )
+
+    def test_scenario_failure_is_informational_and_distinct_from_agent_failure(self) -> None:
+        agent_report = parse_qa_result(
+            json.dumps(valid_agent_result(failure=True)),
+            expected_sha=HEAD_SHA,
+            specification_found=False,
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            interactive_results_dir = (
+                Path(temporary_directory) / "qa-artifact" / "interactive-traces"
+            )
+            interactive_results_dir.mkdir(parents=True)
+            (interactive_results_dir / "trace.zip").write_bytes(b"trace")
+            result = build_result(
+                head_sha=HEAD_SHA,
+                setup_outcomes=["success"],
+                e2e_outcome="success",
+                restart_outcome="success",
+                agent_outcome="success",
+                agent_report=agent_report,
+                results_dir=None,
+                interactive_results_dir=interactive_results_dir,
+            )
+
+        self.assertEqual(result["classification"], "scenario_failed")
+        self.assertEqual(result["agent_report"]["scenarios"][-1]["status"], "failed")
+        self.assertEqual(
+            result["traces"], ["qa-artifact/interactive-traces/trace.zip"]
+        )
+
+    def test_rejects_agent_report_for_a_different_sha_or_missing_scenario(self) -> None:
+        report = valid_agent_result()
+        report["checked_sha"] = "f" * 40
+        with self.assertRaisesRegex(ValueError, "checked head SHA"):
+            parse_qa_result(
+                json.dumps(report),
+                expected_sha=HEAD_SHA,
+                specification_found=False,
+            )
+
+        report = valid_agent_result()
+        report["scenarios"] = report["scenarios"][:-1]
+        with self.assertRaisesRegex(ValueError, "omitted required scenarios"):
+            parse_qa_result(
+                json.dumps(report),
+                expected_sha=HEAD_SHA,
+                specification_found=False,
+            )
 
     def test_reports_deterministic_e2e_failure_without_calling_it_infrastructure(self) -> None:
         result = build_result(
@@ -97,6 +209,38 @@ class QaResultTests(unittest.TestCase):
             "https://github.com/example/repo/actions/runs/12/artifacts/34", report
         )
         self.assertIn("https://github.com/example/repo/actions/runs/12", report)
+
+    def test_published_report_contains_scenario_observations_and_trace_evidence(self) -> None:
+        agent_report = parse_qa_result(
+            json.dumps(valid_agent_result()),
+            expected_sha=HEAD_SHA,
+            specification_found=False,
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            interactive_results_dir = (
+                Path(temporary_directory) / "qa-artifact" / "interactive-traces"
+            )
+            interactive_results_dir.mkdir(parents=True)
+            (interactive_results_dir / "trace.zip").write_bytes(b"trace")
+            result = build_result(
+                head_sha=HEAD_SHA,
+                setup_outcomes=["success"],
+                e2e_outcome="success",
+                restart_outcome="success",
+                agent_outcome="success",
+                agent_report=agent_report,
+                interactive_results_dir=interactive_results_dir,
+            )
+            report = format_report(
+                result,
+                artifact_url="https://github.com/example/repo/actions/runs/12/artifacts/34",
+                run_url="https://github.com/example/repo/actions/runs/12",
+            )
+
+        self.assertIn("Feature-specific specification:** `absent`", report)
+        self.assertIn("`guest_books`: **passed** — Observed guest_books.", report)
+        self.assertIn("Playwright trace included (1 trace file(s)).", report)
+        self.assertIn("qa-artifact/interactive-traces/trace.zip", report)
 
 
 if __name__ == "__main__":
