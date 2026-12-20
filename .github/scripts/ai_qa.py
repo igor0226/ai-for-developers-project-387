@@ -2,7 +2,7 @@ import json
 import subprocess
 from typing import Any
 
-from issue_references import linked_issue_numbers
+from linked_issue_specs import linked_issue_specifications
 
 
 CALENDAR_SCENARIOS = (
@@ -199,19 +199,14 @@ def prepare_prompt(
         "Accept: application/vnd.github.diff",
         f"repos/{repository}/pulls/{number}",
     )
-    specifications: list[str] = []
-    for issue_number in linked_issue_numbers(
+    specifications = linked_issue_specifications(
         pull_request.get("title", ""),
         pull_request.get("body", ""),
         repository,
-    ):
-        issue = json.loads(_gh_api(f"repos/{repository}/issues/{issue_number}"))
-        if "pull_request" not in issue:
-            specifications.append(
-                f"Issue #{issue_number}: {issue.get('title', '')}\n"
-                f"URL: {issue.get('html_url', '')}\n"
-                f"{issue.get('body', '') or '(empty description)'}"
-            )
+        lambda issue_number: json.loads(
+            _gh_api(f"repos/{repository}/issues/{issue_number}")
+        ),
+    )
     return (
         build_qa_prompt(
             head_sha=head_sha,

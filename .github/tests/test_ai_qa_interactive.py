@@ -8,6 +8,7 @@ ROOT = Path(__file__).parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "ai-qa.yml"
 MCP_CONFIG = ROOT / ".github" / "scripts" / "playwright-mcp.json"
 RUN_AGENT = ROOT / ".github" / "scripts" / "run_ai_qa_agent.sh"
+RESULT_RUNNER = ROOT / ".github" / "scripts" / "run_ai_qa_result.sh"
 
 
 class QaInteractiveWorkflowTests(unittest.TestCase):
@@ -31,13 +32,14 @@ class QaInteractiveWorkflowTests(unittest.TestCase):
 
     def test_agent_report_is_written_to_the_parser_and_artifact_path(self) -> None:
         workflow = WORKFLOW.read_text()
+        result_runner = RESULT_RUNNER.read_text()
 
         self.assertIn(
             '"$GITHUB_WORKSPACE/qa-artifact/interactive-agent-output.txt"',
             workflow,
         )
         self.assertIn(
-            "--agent-report qa-artifact/interactive-agent-output.txt", workflow
+            "--agent-report qa-artifact/interactive-agent-output.txt", result_runner
         )
         self.assertIn("path: |\n            qa-artifact/", workflow)
 
@@ -117,12 +119,13 @@ class QaInteractiveWorkflowTests(unittest.TestCase):
 
     def test_interactive_result_and_trace_are_uploaded_even_when_agent_fails(self) -> None:
         workflow = WORKFLOW.read_text()
+        result_runner = RESULT_RUNNER.read_text()
 
         self.assertIn("if: always()", workflow)
         self.assertIn("qa-artifact/interactive-traces", workflow)
-        self.assertIn("qa-artifact/interactive-result.json", workflow)
+        self.assertIn("qa-artifact/interactive-result.json", result_runner)
         self.assertIn("retention-days: 30", workflow)
-        self.assertIn("agent-report", workflow)
+        self.assertIn("agent-report", result_runner)
         self.assertIn("steps.render-report.outputs.classification", workflow)
         self.assertIn(
             'output.write(f"agent_outcome=',

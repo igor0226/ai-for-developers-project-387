@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_review import build_review_prompt
-from issue_references import linked_issue_numbers
+from linked_issue_specs import linked_issue_specifications
 
 _DIFF_HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -136,19 +136,14 @@ def prepare_prompt(
     diff = _git_diff(pull_request["base"]["sha"], head_sha)
     commit_context = _git_commit_context(head_sha)
     ci_context = _ci_context(repository, head_sha)
-    specifications: list[str] = []
-    for issue_number in linked_issue_numbers(
+    specifications = linked_issue_specifications(
         pull_request.get("title", ""),
         pull_request.get("body", ""),
         repository,
-    ):
-        issue = _gh_api(f"repos/{repository}/issues/{issue_number}")
-        if "pull_request" not in issue:
-            specifications.append(
-                f"Issue #{issue_number}: {issue.get('title', '')}\n"
-                f"URL: {issue.get('html_url', '')}\n"
-                f"{issue.get('body', '') or '(empty description)'}"
-            )
+        lambda issue_number: _gh_api(
+            f"repos/{repository}/issues/{issue_number}"
+        ),
+    )
 
     prompt = build_review_prompt(
         head_sha=head_sha,

@@ -73,6 +73,25 @@ class QaWorkflowTests(unittest.TestCase):
         self.assertIn("gh issue comment", workflow)
         self.assertIn("needs.qa.result != 'cancelled'", workflow)
 
+    def test_publication_checks_the_current_head_and_keeps_qa_concurrency_independent(
+        self,
+    ) -> None:
+        workflow = WORKFLOW.read_text()
+        publisher = workflow.split("  publish:", maxsplit=1)[1]
+        guard = publisher.index('gh api "repos/$GH_REPO/pulls/$PR_NUMBER"')
+        comment = publisher.index("gh issue comment")
+
+        self.assertLess(guard, comment)
+        self.assertIn("ai-qa-${{ github.repository }}-${{ needs.admission.outputs.number }}", workflow)
+        self.assertNotIn("ai-review-", workflow)
+
+    def test_result_and_report_use_the_shared_result_runner(self) -> None:
+        workflow = WORKFLOW.read_text()
+
+        self.assertIn("run_ai_qa_result.sh result", workflow)
+        self.assertIn("run_ai_qa_result.sh report", workflow)
+        self.assertNotIn("python3 trusted-tools/.github/scripts/ai_qa_result.py", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
-from ai_qa import build_qa_prompt, linked_issue_numbers, prepare_prompt  # noqa: E402
+from ai_qa import build_qa_prompt, prepare_prompt  # noqa: E402
+from issue_references import linked_issue_numbers  # noqa: E402
 
 
 class QaPromptTests(unittest.TestCase):

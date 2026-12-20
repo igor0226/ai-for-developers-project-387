@@ -248,19 +248,7 @@ jobs:
           AGENT_ERROR: ${{ steps.interactive-agent.outputs.error }}
           SPECIFICATION_FOUND: ${{ steps.prepare-context.outputs.specification_found || 'false' }}
         run: |
-          python3 trusted-tools/.github/scripts/ai_qa_result.py \
-            --head-sha "$HEAD_SHA" \
-            --setup-outcomes "$SETUP_OUTCOMES" \
-            --e2e-outcome "$E2E_OUTCOME" \
-            --restart-outcome "$RESTART_OUTCOME" \
-            --agent-outcome "$AGENT_OUTCOME" \
-            --agent-error "$AGENT_ERROR" \
-            --specification-found "$SPECIFICATION_FOUND" \
-            --agent-report qa-artifact/interactive-agent-output.txt \
-            --agent-result-output qa-artifact/interactive-result.json \
-            --interactive-results-dir qa-artifact/interactive-traces \
-            --results-dir test-results \
-            --output qa-artifact/result.json >> "$GITHUB_OUTPUT"
+          bash .github/scripts/run_ai_qa_result.sh result trusted-tools/.github/scripts/ai_qa_result.py >> "$GITHUB_OUTPUT"
 
       - name: Record infrastructure failure if checkout failed
         id: checkout-failure-result
@@ -314,22 +302,7 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 trusted-tools/.github/scripts/ai_qa_result.py \
-            --head-sha "$HEAD_SHA" \
-            --setup-outcomes "$SETUP_OUTCOMES" \
-            --e2e-outcome "$E2E_OUTCOME" \
-            --restart-outcome "$RESTART_OUTCOME" \
-            --agent-outcome "$AGENT_OUTCOME" \
-            --agent-error "$AGENT_ERROR" \
-            --specification-found "$SPECIFICATION_FOUND" \
-            --agent-report qa-artifact/interactive-agent-output.txt \
-            --agent-result-output qa-artifact/interactive-result.json \
-            --interactive-results-dir qa-artifact/interactive-traces \
-            --results-dir test-results \
-            --output qa-artifact/result.json \
-            --artifact-url "$ARTIFACT_URL" \
-            --run-url "$RUN_URL" \
-            --github-output "$GITHUB_OUTPUT"
+          bash .github/scripts/run_ai_qa_result.sh report trusted-tools/.github/scripts/ai_qa_result.py
 
   publish:
     needs: [admission, qa]
@@ -377,6 +350,24 @@ jobs:
           )}"
 
           printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if ! current_head_sha="$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha)"; then
+            {
+              echo
+              echo "### Reporting classification"
+              echo
+              echo "The current PR head could not be verified; the QA comment was skipped (classification: \`infra\`)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$current_head_sha" != "$HEAD_SHA" ]; then
+            {
+              echo
+              echo "### QA publication skipped"
+              echo
+              echo "The PR head changed after this QA run; the result for \`$HEAD_SHA\` was not posted as a comment."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if ! gh issue comment "$PR_NUMBER" --body "$report"; then
             {
               echo
