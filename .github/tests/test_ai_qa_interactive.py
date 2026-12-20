@@ -132,7 +132,8 @@ class QaInteractiveWorkflowTests(unittest.TestCase):
             (ROOT / ".github" / "scripts" / "ai_qa_result.py").read_text(),
         )
         self.assertIn("scenario_failed", (ROOT / ".github" / "scripts" / "ai_qa_result.py").read_text())
-        self.assertIn("informational and does not block merging", workflow)
+        formatter = (ROOT / ".github" / "scripts" / "ai_qa_result.py").read_text()
+        self.assertIn("informational and does not block merging", formatter)
 
 
 if __name__ == "__main__":

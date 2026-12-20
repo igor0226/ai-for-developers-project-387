@@ -314,6 +314,15 @@ jobs:
       issues: write
       pull-requests: write
     steps:
+      - name: Check out trusted report formatter for fallback
+        if: needs.qa.outputs.report == ''
+        uses: actions/checkout@v7
+        with:
+          path: trusted-tools
+          ref: ${{ needs.admission.outputs.base_sha }}
+          persist-credentials: false
+        continue-on-error: true
+
       - name: Publish the informational QA result
         env:
           GH_TOKEN: ${{ github.token }}
@@ -334,20 +343,16 @@ jobs:
             classification=infra
           fi
           artifact_url="${ARTIFACT_URL:-unavailable (artifact upload failed)}"
-          report="${REPORT:-$(cat <<EOF
-          ## AI QA result
-
-          - **Result:** \`$classification\`
-          - **Checked head SHA:** \`$HEAD_SHA\`
-          - **Deterministic E2E:** \`${E2E_OUTCOME:-not_run}\`
-          - **Clean application restart:** \`${RESTART_OUTCOME:-not_run}\`
-          - **Interactive agent:** \`${AGENT_OUTCOME:-not_run}\`
-          - **Artifact:** [Download QA evidence]($artifact_url)
-          - **Workflow run:** [Open workflow run]($RUN_URL)
-
-          This result is informational and does not block merging.
-          EOF
-          )}"
+          report="${REPORT:-$(python3 trusted-tools/.github/scripts/ai_qa_result.py \
+            --fallback-report \
+            --fallback-classification "$classification" \
+            --head-sha "$HEAD_SHA" \
+            --setup-outcomes failure \
+            --e2e-outcome "${E2E_OUTCOME:-not_run}" \
+            --restart-outcome "${RESTART_OUTCOME:-not_run}" \
+            --agent-outcome "${AGENT_OUTCOME:-not_run}" \
+            --artifact-url "$artifact_url" \
+            --run-url "$RUN_URL")}"
 
           printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
           if ! current_head_sha="$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha)"; then

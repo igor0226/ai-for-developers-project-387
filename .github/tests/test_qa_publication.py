@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -18,6 +19,10 @@ class QaPublicationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary = Path(temporary_directory)
+            trusted_scripts = temporary / "trusted-tools" / ".github" / "scripts"
+            trusted_scripts.mkdir(parents=True)
+            for script_name in ("ai_qa_result.py", "ai_qa.py"):
+                shutil.copy(ROOT / ".github" / "scripts" / script_name, trusted_scripts)
             bin_directory = temporary / "bin"
             bin_directory.mkdir()
             calls_path = temporary / "gh-calls"
@@ -31,11 +36,14 @@ class QaPublicationTests(unittest.TestCase):
                 "fi\n"
             )
             fake_gh.chmod(0o755)
-            for current_sha, expected_comment in (
-                ("a" * 40, True),
-                ("b" * 40, False),
+            for index, (current_sha, report, job_result, expected_comment) in enumerate(
+                (
+                    ("a" * 40, "QA result summary", "success", True),
+                    ("b" * 40, "QA result summary", "success", False),
+                    ("a" * 40, "", "failure", True),
+                )
             ):
-                summary_path = temporary / f"summary-{current_sha[0]}"
+                summary_path = temporary / f"summary-{index}"
                 env = {
                     **os.environ,
                     "PATH": f"{bin_directory}:{os.environ['PATH']}",
@@ -44,12 +52,12 @@ class QaPublicationTests(unittest.TestCase):
                     "PR_NUMBER": "8",
                     "HEAD_SHA": "a" * 40,
                     "CURRENT_HEAD_SHA": current_sha,
-                    "QA_JOB_RESULT": "success",
+                    "QA_JOB_RESULT": job_result,
                     "CLASSIFICATION": "passed",
                     "E2E_OUTCOME": "success",
                     "RESTART_OUTCOME": "success",
                     "AGENT_OUTCOME": "success",
-                    "REPORT": "QA result summary",
+                    "REPORT": report,
                     "ARTIFACT_URL": "https://example.test/artifact",
                     "RUN_URL": "https://example.test/run",
                     "GITHUB_STEP_SUMMARY": str(summary_path),
@@ -60,6 +68,7 @@ class QaPublicationTests(unittest.TestCase):
                 subprocess.run(
                     ["bash", "-c", run_script],
                     check=True,
+                    cwd=temporary,
                     env=env,
                     capture_output=True,
                     text=True,
@@ -67,11 +76,27 @@ class QaPublicationTests(unittest.TestCase):
 
                 calls = calls_path.read_text().splitlines() if calls_path.exists() else []
                 self.assertEqual(bool(calls), expected_comment)
-                self.assertIn("QA result summary", summary_path.read_text())
+                summary = summary_path.read_text()
                 if expected_comment:
                     self.assertIn("issue comment 8", calls[0])
+                    self.assertIn(
+                        "QA result summary" if report else "## AI QA result",
+                        summary,
+                    )
                 else:
-                    self.assertIn("publication skipped", summary_path.read_text())
+                    self.assertIn("publication skipped", summary)
+                if not report:
+                    publication = "\n".join(calls)
+                    self.assertIn("## AI QA result", publication)
+                    self.assertIn("- **Result:** `infra`", summary)
+                    self.assertIn("a" * 40, summary)
+                    self.assertIn("- **Deterministic E2E:** `success`", summary)
+                    self.assertIn("https://example.test/artifact", summary)
+                    self.assertIn("https://example.test/run", summary)
+                    self.assertIn(
+                        "This result is informational and does not block merging.",
+                        summary,
+                    )
 
 
 if __name__ == "__main__":

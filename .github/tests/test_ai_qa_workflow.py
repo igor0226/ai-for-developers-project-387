@@ -87,10 +87,24 @@ class QaWorkflowTests(unittest.TestCase):
 
     def test_result_and_report_use_the_shared_result_runner(self) -> None:
         workflow = WORKFLOW.read_text()
+        qa_job = workflow.split("  publish:", maxsplit=1)[0]
 
         self.assertIn("run_ai_qa_result.sh result", workflow)
         self.assertIn("run_ai_qa_result.sh report", workflow)
-        self.assertNotIn("python3 trusted-tools/.github/scripts/ai_qa_result.py", workflow)
+        self.assertNotIn(
+            "python3 trusted-tools/.github/scripts/ai_qa_result.py",
+            qa_job,
+        )
+
+    def test_publication_fallback_uses_the_shared_report_formatter(self) -> None:
+        workflow = WORKFLOW.read_text()
+        publisher = workflow.split("  publish:", maxsplit=1)[1]
+
+        self.assertIn("needs.qa.outputs.report == ''", publisher)
+        self.assertIn("ref: ${{ needs.admission.outputs.base_sha }}", publisher)
+        self.assertIn("trusted-tools/.github/scripts/ai_qa_result.py", publisher)
+        self.assertIn("--fallback-report", publisher)
+        self.assertNotIn("## AI QA result", publisher)
 
 
 if __name__ == "__main__":

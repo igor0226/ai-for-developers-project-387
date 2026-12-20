@@ -5,9 +5,6 @@ from pathlib import Path
 from typing import Any, Sequence
 from uuid import uuid4
 
-from ai_qa import parse_qa_result
-
-
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 _SUCCESSFUL_AGENT_OUTCOMES = frozenset({"success", "not_run", "skipped"})
 
@@ -173,14 +170,36 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("qa-artifact/result.json"))
     parser.add_argument("--artifact-url")
     parser.add_argument("--run-url")
+    parser.add_argument("--fallback-report", action="store_true")
+    parser.add_argument("--fallback-classification", default="infra")
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--github-step-summary", type=Path)
     args = parser.parse_args()
+
+    if args.fallback_report:
+        if args.artifact_url is None or args.run_url is None:
+            parser.error("--fallback-report requires --artifact-url and --run-url")
+        print(
+            format_report(
+                {
+                    "head_sha": args.head_sha,
+                    "classification": args.fallback_classification,
+                    "e2e_outcome": args.e2e_outcome,
+                    "restart_outcome": args.restart_outcome,
+                    "agent_outcome": args.agent_outcome,
+                },
+                artifact_url=args.artifact_url,
+                run_url=args.run_url,
+            )
+        )
+        return
 
     agent_outcome = args.agent_outcome
     agent_report: dict[str, Any] | None = None
     agent_error: str | None = args.agent_error or None
     if agent_outcome == "success":
+        from ai_qa import parse_qa_result
+
         try:
             agent_report = parse_qa_result(
                 args.agent_report.read_text(encoding="utf-8"),
