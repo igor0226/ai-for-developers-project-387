@@ -218,6 +218,7 @@ class AdmissionTests(unittest.TestCase):
                         "number": "19",
                         "head_ref": "feature/calendar",
                         "head_sha": "new-current-head",
+                        "base_sha": "base123",
                     },
                 )
 
