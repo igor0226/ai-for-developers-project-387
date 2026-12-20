@@ -62,6 +62,19 @@ mise run check
 
 Доступны и отдельные задачи: `mise run lint`, `mise run typecheck`, `mise run test`, `mise run build`, `mise run format`, `mise run generate`.
 
+## GitHub-агент OpenCode
+
+Workflow [`.github/workflows/opencode.yml`](.github/workflows/opencode.yml) запускает OpenCode по новым комментариям (`types: [created]`):
+
+- `issue_comment` — комментарий к issue или pull request;
+- `pull_request_review_comment` — комментарий к строке diff.
+
+Чтобы вызвать агента, добавьте `/opencode` или `/oc` в текст комментария. Workflow пропускает ботов и запускается только для авторов с ролью `OWNER`, `MEMBER` или `COLLABORATOR`; pull request из fork пропускаются.
+
+OpenCode помогает выполнить запрос по коду репозитория и при необходимости создать ветку и pull request. Используемая модель — `opencode/deepseek-v4.1-flash`: параметр `--model` задаёт для этого запуска и провайдера, и модель в формате `провайдер/модель`.
+
+Ответ агента появляется в исходном обсуждении issue или pull request. Изменения кода и созданный pull request можно посмотреть в репозитории; результаты CI — во вкладке **Checks** pull request.
+
 ### Хранение данных
 
 Приложение пока не использует постоянную базу данных. Расписание, типы встреч и бронирования хранятся только в памяти backend и удаляются при остановке или перезапуске приложения.
