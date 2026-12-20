@@ -78,7 +78,12 @@ jobs:
           AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
+          OPENCODE_CONFIG_CONTENT: '{
+          "permissions": [
+            {"action":"external_directory","resource":"*","effect":"deny"},
+            {"action":"question","resource":"*","effect":"deny"}
+          ]
+          }'
         run: |
           prompt="$(cat "$RUNNER_TEMP/opencode-prompt.txt")"
           opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "$prompt"
