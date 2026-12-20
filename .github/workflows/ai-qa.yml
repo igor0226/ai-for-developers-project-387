@@ -1,0 +1,386 @@
+name: ai-qa
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    uses: ./.github/workflows/ai-workflow-admission.yml
+    with:
+      workflow: qa
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+  qa:
+    needs: admission
+    if: needs.admission.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ai-qa-${{ github.repository }}-${{ needs.admission.outputs.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      classification: ${{ steps.render-report.outputs.classification || steps.result.outputs.classification || steps.checkout-failure-result.outputs.classification }}
+      e2e_outcome: ${{ steps.render-report.outputs.e2e_outcome || steps.result.outputs.e2e_outcome || steps.checkout-failure-result.outputs.e2e_outcome }}
+      restart_outcome: ${{ steps.render-report.outputs.restart_outcome || steps.result.outputs.restart_outcome || steps.checkout-failure-result.outputs.restart_outcome }}
+      agent_outcome: ${{ steps.render-report.outputs.agent_outcome || steps.result.outputs.agent_outcome || steps.checkout-failure-result.outputs.agent_outcome }}
+      traces: ${{ steps.result.outputs.traces }}
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
+      report: ${{ steps.render-report.outputs.report }}
+    steps:
+      - name: Prepare evidence directory
+        run: mkdir -p qa-artifact/interactive-traces test-results
+
+      - name: Check out the exact pull request head
+        id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.admission.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Verify the exact pull request head
+        id: verify-head
+        if: steps.checkout.outcome == 'success'
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+        run: test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+
+      - name: Check out trusted QA tools from the PR base
+        id: trusted-tools
+        uses: actions/checkout@v7
+        with:
+          path: trusted-tools
+          ref: ${{ needs.admission.outputs.base_sha }}
+          persist-credentials: false
+
+      - name: Verify the trusted QA tools revision
+        id: verify-trusted-tools
+        if: steps.trusted-tools.outcome == 'success'
+        env:
+          BASE_SHA: ${{ needs.admission.outputs.base_sha }}
+        run: test "$(git -C trusted-tools rev-parse HEAD)" = "$BASE_SHA"
+
+      - name: Set up mise
+        id: mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.5
+          install: false
+
+      - name: Trust project tools
+        id: trust
+        if: steps.mise.outcome == 'success'
+        run: mise trust --yes
+        continue-on-error: true
+
+      - name: Install project tools
+        id: toolchain
+        if: steps.trust.outcome == 'success' && steps.verify-head.outcome == 'success' && steps.verify-trusted-tools.outcome == 'success'
+        run: mise install --locked
+        continue-on-error: true
+
+      - name: Install Playwright Chromium and system dependencies
+        id: browser
+        if: steps.toolchain.outcome == 'success'
+        run: pnpm exec playwright install --with-deps chromium
+        continue-on-error: true
+
+      - name: Install OpenCode and pinned Playwright MCP
+        id: agent-tools
+        if: steps.browser.outcome == 'success'
+        run: npm install --global @opencode/cli@2.5.1 @playwright/mcp@0.0.88
+        continue-on-error: true
+
+      - name: Install the pinned MCP browser and dependencies
+        id: mcp-browser
+        if: steps.agent-tools.outcome == 'success'
+        run: |
+          global_modules="$(npm root --global)"
+          PLAYWRIGHT_CLI="$global_modules/@playwright/mcp/node_modules/playwright/cli.js"
+          if [ ! -f "$PLAYWRIGHT_CLI" ]; then
+            PLAYWRIGHT_CLI="$global_modules/playwright/cli.js"
+          fi
+          test -f "$PLAYWRIGHT_CLI"
+          node "$PLAYWRIGHT_CLI" install --with-deps chromium
+        continue-on-error: true
+
+      - name: Build the application from the checked-out head
+        id: image
+        if: steps.mcp-browser.outcome == 'success'
+        run: docker build --tag calendar-booking-qa:${{ needs.admission.outputs.head_sha }} .
+        continue-on-error: true
+
+      - name: Create an isolated application network
+        id: network
+        if: steps.image.outcome == 'success'
+        run: docker network create --driver bridge --internal calendar-booking-qa-network
+        continue-on-error: true
+
+      - name: Start the isolated application for deterministic E2E
+        id: initial-app
+        if: steps.network.outcome == 'success'
+        run: |
+          python3 trusted-tools/.github/scripts/start_qa_app.py \
+            "calendar-booking-qa:${{ needs.admission.outputs.head_sha }}" \
+            "The isolated application is healthy"
+        continue-on-error: true
+
+      - name: Run deterministic booking and stale-slot E2E with tracing
+        id: e2e
+        if: steps.initial-app.outcome == 'success'
+        run: pnpm exec playwright test --trace on
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+        continue-on-error: true
+
+      - name: Stop the E2E application
+        if: always()
+        run: docker stop calendar-booking-qa || true
+        continue-on-error: true
+
+      - name: Restart the application with clean in-memory state
+        id: clean-restart
+        if: always() && steps.initial-app.outcome == 'success'
+        run: |
+          python3 trusted-tools/.github/scripts/start_qa_app.py \
+            "calendar-booking-qa:${{ needs.admission.outputs.head_sha }}" \
+            "The clean application instance is healthy"
+        continue-on-error: true
+
+      - name: Prepare independent interactive QA context
+        id: prepare-context
+        if: always() && steps.clean-restart.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.admission.outputs.number }}
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          APP_URL: http://127.0.0.1:8080
+          REVIEW_PATH: ${{ github.workspace }}/REVIEW.md
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          python3 trusted-tools/.github/scripts/prepare_ai_qa.py
+          specification_found="$(python3 -c 'import json, os; print(str(json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "ai-qa-context.json")))["specification_found"]).lower())')"
+          echo "specification_found=$specification_found" >> "$GITHUB_OUTPUT"
+        continue-on-error: true
+
+      - name: Run fresh read-only interactive browser tester
+        id: interactive-agent
+        if: always() && steps.clean-restart.outcome == 'success' && steps.prepare-context.outcome == 'success'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "$schema": "https://opencode.ai/config.json",
+              "mcp": {
+                "servers": {
+                  "playwright": {
+                    "type": "local",
+                    "command": ["bash", ".github/scripts/run_playwright_mcp.sh"],
+                    "cwd": "${{ github.workspace }}/trusted-tools",
+                    "codemode": false
+                  }
+                }
+              },
+              "permissions": [
+                {"action":"*","resource":"*","effect":"deny"},
+                {"action":"playwright_browser_navigate","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_snapshot","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_click","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_fill_form","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_select_option","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_press_key","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_navigate_back","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_close","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_start_tracing","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_stop_tracing","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_console_messages","resource":"*","effect":"allow"},
+                {"action":"playwright_browser_run_code_unsafe","resource":"*","effect":"deny"},
+                {"action":"playwright_browser_file_upload","resource":"*","effect":"deny"}
+              ]
+            }
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "outcome=infra" >> "$GITHUB_OUTPUT"
+            echo "error=required model credential is unavailable" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash trusted-tools/.github/scripts/run_ai_qa_agent.sh \
+            "$RUNNER_TEMP/ai-qa-prompt.txt" \
+            "$GITHUB_WORKSPACE/qa-artifact/interactive-agent-output.txt" \
+            "$RUNNER_TEMP/ai-qa-session"
+        continue-on-error: true
+
+      - name: Stop the isolated interactive QA application
+        if: always()
+        run: docker stop calendar-booking-qa || true
+        continue-on-error: true
+
+      - name: Remove the isolated application network
+        if: always()
+        run: docker network rm calendar-booking-qa-network || true
+        continue-on-error: true
+
+      - name: Record checked SHA, outcome, and traces
+        id: result
+        if: always()
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          SETUP_OUTCOMES: ${{ steps.checkout.outcome }},${{ steps.verify-head.outcome }},${{ steps.trusted-tools.outcome }},${{ steps.verify-trusted-tools.outcome }},${{ steps.mise.outcome }},${{ steps.trust.outcome }},${{ steps.toolchain.outcome }},${{ steps.browser.outcome }},${{ steps.agent-tools.outcome }},${{ steps.mcp-browser.outcome }},${{ steps.image.outcome }},${{ steps.network.outcome }},${{ steps.initial-app.outcome }},${{ steps.prepare-context.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          RESTART_OUTCOME: ${{ steps.clean-restart.outcome }}
+          AGENT_OUTCOME: ${{ steps.interactive-agent.outputs.outcome || steps.interactive-agent.outcome }}
+          AGENT_ERROR: ${{ steps.interactive-agent.outputs.error }}
+          SPECIFICATION_FOUND: ${{ steps.prepare-context.outputs.specification_found || 'false' }}
+        run: |
+          bash .github/scripts/run_ai_qa_result.sh result trusted-tools/.github/scripts/ai_qa_result.py >> "$GITHUB_OUTPUT"
+
+      - name: Record infrastructure failure if checkout failed
+        id: checkout-failure-result
+        if: always() && steps.checkout.outcome != 'success'
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+        run: |
+          python3 - "$HEAD_SHA" <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import sys
+          from pathlib import Path
+
+          head_sha = sys.argv[1]
+          result = {
+              "head_sha": head_sha,
+              "classification": "infra",
+              "e2e_outcome": "not_run",
+              "restart_outcome": "not_run",
+              "agent_outcome": "not_run",
+              "traces": [],
+          }
+          Path("qa-artifact/result.json").write_text(f"{json.dumps(result, indent=2)}\n")
+          print("classification=infra")
+          print("e2e_outcome=not_run")
+          print("restart_outcome=not_run")
+          PY
+
+      - name: Upload QA evidence
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ai-qa-${{ needs.admission.outputs.number }}-${{ needs.admission.outputs.head_sha }}
+          path: |
+            qa-artifact/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Render report with artifact and workflow links
+        id: render-report
+        if: always() && steps.checkout.outcome == 'success' && steps.result.outcome == 'success'
+        env:
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          SETUP_OUTCOMES: ${{ steps.checkout.outcome }},${{ steps.verify-head.outcome }},${{ steps.trusted-tools.outcome }},${{ steps.verify-trusted-tools.outcome }},${{ steps.mise.outcome }},${{ steps.trust.outcome }},${{ steps.toolchain.outcome }},${{ steps.browser.outcome }},${{ steps.agent-tools.outcome }},${{ steps.mcp-browser.outcome }},${{ steps.image.outcome }},${{ steps.network.outcome }},${{ steps.initial-app.outcome }},${{ steps.prepare-context.outcome }},${{ steps.upload.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          RESTART_OUTCOME: ${{ steps.clean-restart.outcome }}
+          AGENT_OUTCOME: ${{ steps.interactive-agent.outputs.outcome || steps.interactive-agent.outcome }}
+          AGENT_ERROR: ${{ steps.interactive-agent.outputs.error }}
+          SPECIFICATION_FOUND: ${{ steps.prepare-context.outputs.specification_found || 'false' }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          bash .github/scripts/run_ai_qa_result.sh report trusted-tools/.github/scripts/ai_qa_result.py
+
+  publish:
+    needs: [admission, qa]
+    if: always() && needs.admission.outputs.eligible == 'true' && needs.qa.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Check out trusted report formatter for fallback
+        if: needs.qa.outputs.report == ''
+        uses: actions/checkout@v7
+        with:
+          path: trusted-tools
+          ref: ${{ needs.admission.outputs.base_sha }}
+          persist-credentials: false
+        continue-on-error: true
+
+      - name: Publish the informational QA result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.admission.outputs.number }}
+          HEAD_SHA: ${{ needs.admission.outputs.head_sha }}
+          QA_JOB_RESULT: ${{ needs.qa.result }}
+          CLASSIFICATION: ${{ needs.qa.outputs.classification }}
+          E2E_OUTCOME: ${{ needs.qa.outputs.e2e_outcome }}
+          RESTART_OUTCOME: ${{ needs.qa.outputs.restart_outcome }}
+          AGENT_OUTCOME: ${{ needs.qa.outputs.agent_outcome }}
+          TRACE_PATHS: ${{ needs.qa.outputs.traces }}
+          REPORT: ${{ needs.qa.outputs.report }}
+          ARTIFACT_URL: ${{ needs.qa.outputs.artifact_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          classification="${CLASSIFICATION:-infra}"
+          if [ "$QA_JOB_RESULT" != "success" ]; then
+            classification=infra
+          fi
+          artifact_url="${ARTIFACT_URL:-unavailable (artifact upload failed)}"
+          report="${REPORT:-$(python3 trusted-tools/.github/scripts/ai_qa_result.py \
+            --fallback-report \
+            --fallback-classification "$classification" \
+            --head-sha "$HEAD_SHA" \
+            --setup-outcomes failure \
+            --e2e-outcome "${E2E_OUTCOME:-not_run}" \
+            --restart-outcome "${RESTART_OUTCOME:-not_run}" \
+            --agent-outcome "${AGENT_OUTCOME:-not_run}" \
+            --trace-paths "$TRACE_PATHS" \
+            --artifact-url "$artifact_url" \
+            --run-url "$RUN_URL")}"
+
+          printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if ! current_head_sha="$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq .head.sha)"; then
+            {
+              echo
+              echo "### Reporting classification"
+              echo
+              echo "The current PR head could not be verified; the QA comment was skipped (classification: \`infra\`)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$current_head_sha" != "$HEAD_SHA" ]; then
+            {
+              echo
+              echo "### QA publication skipped"
+              echo
+              echo "The PR head changed after this QA run; the result for \`$HEAD_SHA\` was not posted as a comment."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh issue comment "$PR_NUMBER" --body "$report"; then
+            {
+              echo
+              echo "### Reporting classification"
+              echo
+              echo "The PR comment could not be published because the GitHub API request failed; classification: \`infra\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

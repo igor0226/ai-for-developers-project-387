@@ -1,0 +1,19 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "headless": true,
+      "args": [
+        "--proxy-server=http://127.0.0.1:9",
+        "--proxy-bypass-list=<-loopback>;127.0.0.1:8080"
+      ]
+    }
+  },
+  "capabilities": ["core", "tracing"],
+  "network": {
+    "allowedOrigins": ["http://127.0.0.1:8080"]
+  },
+  "outputDir": "../../../qa-artifact/interactive-traces",
+  "saveTrace": true
+}

@@ -1,0 +1,71 @@
+name: ai-workflow-admission
+
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: "AI workflow budget namespace: review or qa"
+        required: true
+        type: string
+    outputs:
+      eligible:
+        description: Whether the event was admitted and an attempt reserved
+        value: ${{ jobs.admission.outputs.eligible }}
+      reason:
+        description: Why a request was not admitted, when available
+        value: ${{ jobs.admission.outputs.reason }}
+      number:
+        description: Pull request number
+        value: ${{ jobs.admission.outputs.number }}
+      head_ref:
+        description: Pull request head branch
+        value: ${{ jobs.admission.outputs.head_ref }}
+      head_sha:
+        description: Pull request head SHA
+        value: ${{ jobs.admission.outputs.head_sha }}
+      base_sha:
+        description: Current pull request base SHA
+        value: ${{ jobs.admission.outputs.base_sha }}
+      attempt:
+        description: Reserved attempt number
+        value: ${{ jobs.admission.outputs.attempt }}
+      budget:
+        description: Attempt limit for this workflow
+        value: ${{ jobs.admission.outputs.budget }}
+
+permissions: {}
+
+jobs:
+  admission:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ai-admission-${{ inputs.workflow }}-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.event.number || github.run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
+      reason: ${{ steps.gate.outputs.reason }}
+      number: ${{ steps.gate.outputs.number }}
+      head_ref: ${{ steps.gate.outputs.head_ref }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+      base_sha: ${{ steps.gate.outputs.base_sha }}
+      attempt: ${{ steps.gate.outputs.attempt }}
+      budget: ${{ steps.gate.outputs.budget }}
+    steps:
+      - name: Check out admission scripts
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Validate request and reserve attempt
+        id: gate
+        env:
+          AI_WORKFLOW: ${{ inputs.workflow }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 .github/scripts/ai_workflow_admission.py
