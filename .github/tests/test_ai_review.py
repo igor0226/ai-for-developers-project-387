@@ -63,15 +63,8 @@ class ReviewPromptTests(unittest.TestCase):
         }
         check_url = "https://github.com/example/calendar/runs/10"
         action_url = "https://github.com/example/calendar/actions/runs/11"
-        responses = [
+        api_responses = [
             json.dumps(pr),
-            "diff --git a/frontend/src/booking.ts b/frontend/src/booking.ts\n"
-            "--- a/frontend/src/booking.ts\n"
-            "+++ b/frontend/src/booking.ts\n"
-            "@@ -23,1 +23,1 @@\n"
-            "-old\n"
-            "+new\n",
-            "abc123def456 Fix stale slot conflict\n",
             json.dumps(
                 {
                     "check_runs": [
@@ -119,13 +112,23 @@ class ReviewPromptTests(unittest.TestCase):
                 }
             ),
         ]
+        git_responses = [
+            "diff --git a/frontend/src/booking.ts b/frontend/src/booking.ts\n"
+            "--- a/frontend/src/booking.ts\n"
+            "+++ b/frontend/src/booking.ts\n"
+            "@@ -23,1 +23,1 @@\n"
+            "-old\n"
+            "+new\n",
+            "abc123def456 Fix stale slot conflict\n",
+        ]
         commands: list[list[str]] = []
 
         def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
             commands.append(command)
-            return SimpleNamespace(stdout=responses.pop(0))
+            return SimpleNamespace(stdout=git_responses.pop(0))
 
         with (
+            patch("prepare_ai_review._gh_api", side_effect=api_responses),
             patch("prepare_ai_review.subprocess.run", side_effect=run),
             patch(
                 "prepare_ai_review.subprocess.check_output",

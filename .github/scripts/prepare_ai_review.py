@@ -6,19 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from ai_review import build_review_prompt
+from github_api import gh_api as _gh_api
 from linked_issue_specs import linked_issue_specifications
 
 _DIFF_HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-
-
-def _gh_api(endpoint: str) -> Any:
-    response = subprocess.run(
-        ["gh", "api", endpoint],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return json.loads(response.stdout)
 
 
 def _git_diff(base_sha: str, head_sha: str) -> str:
@@ -89,11 +80,11 @@ def _changed_diff_lines(diff: str) -> set[tuple[str, str, int]]:
 
 
 def _ci_context(repository: str, head_sha: str) -> list[dict[str, Any]]:
-    checks_response = _gh_api(
-        f"repos/{repository}/commits/{head_sha}/check-runs?per_page=100"
+    checks_response = json.loads(
+        _gh_api(f"repos/{repository}/commits/{head_sha}/check-runs?per_page=100")
     )
-    runs_response = _gh_api(
-        f"repos/{repository}/actions/runs?head_sha={head_sha}&per_page=100"
+    runs_response = json.loads(
+        _gh_api(f"repos/{repository}/actions/runs?head_sha={head_sha}&per_page=100")
     )
     context: list[dict[str, Any]] = []
     for check in checks_response.get("check_runs", []):
@@ -129,7 +120,7 @@ def prepare_prompt(
     workflow_url: str,
     review_criteria: str,
 ) -> tuple[str, dict[str, Any]]:
-    pull_request = _gh_api(f"repos/{repository}/pulls/{number}")
+    pull_request = json.loads(_gh_api(f"repos/{repository}/pulls/{number}"))
     if pull_request.get("head", {}).get("sha") != head_sha:
         raise ValueError("PR head changed after admission; refusing a stale review")
 
@@ -140,8 +131,8 @@ def prepare_prompt(
         pull_request.get("title", ""),
         pull_request.get("body", ""),
         repository,
-        lambda issue_number: _gh_api(
-            f"repos/{repository}/issues/{issue_number}"
+        lambda issue_number: json.loads(
+            _gh_api(f"repos/{repository}/issues/{issue_number}")
         ),
     )
 
