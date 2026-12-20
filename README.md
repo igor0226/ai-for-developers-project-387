@@ -146,6 +146,12 @@ Issues с уже выставленной triage state label, от GitHub-бот
 
 Для работы нужны repository secret `OPENCODE_API_KEY` и GitHub Actions permission `issues: write`.
 
+### Ежедневный Lighthouse-аудит production
+
+Workflow [`.github/workflows/lighthouse-audit.yml`](.github/workflows/lighthouse-audit.yml) запускается по расписанию в 09:00 UTC и вручную через `workflow_dispatch`. Он разогревает production-стенд HTTP-запросом с ожиданием 60 секунд, затем запускает Lighthouse для публичных маршрутов `/`, `/booking`, `/owner`, `/owner/availability`, `/owner/meeting-types` и `/owner/bookings` по категориям Performance, Accessibility, Best Practices и SEO. Проверка только загружает страницы и ничего не меняет в production.
+
+HTML- и JSON-отчёты каждого запуска сохраняются артефактом на 30 дней. Read-only анализ OpenCode получает текущие отчёты и открытые issues с меткой `lighthouse-audit`; отдельный publisher проверяет структурированный результат и публикует новые findings одной issue, повторные — комментариями к открытым audit issues, а исчезнувшие findings — комментарием без автоматического закрытия. При сбое Lighthouse или анализа publisher создаёт issue о сбое либо комментирует уже открытую issue о сбое со ссылкой на запуск и доступной диагностикой. Автоматические issues получают метки `lighthouse-audit` и `agent-created` и маркер `<!-- agent-created -->`. Для работы нужны repository secret `OPENCODE_API_KEY` и permission `issues: write` для job публикации.
+
 ### Хранение данных
 
 Приложение пока не использует постоянную базу данных. Расписание, типы встреч и бронирования хранятся только в памяти backend и удаляются при остановке или перезапуске приложения.
