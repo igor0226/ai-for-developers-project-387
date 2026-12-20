@@ -36,7 +36,9 @@ class QaWorkflowTests(unittest.TestCase):
             workflow.count("docker run --detach --rm --name calendar-booking-qa"), 2
         )
         self.assertIn("Restart the application with clean in-memory state", workflow)
-        self.assertNotIn("secrets.", workflow)
+        self.assertIn("OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}", workflow)
+        self.assertNotIn("MAPBOX", workflow)
+        self.assertNotIn("secrets.GITHUB_TOKEN", workflow)
         self.assertNotIn("--mount", workflow)
         self.assertNotIn("--volume", workflow)
 
