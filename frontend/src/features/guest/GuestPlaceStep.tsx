@@ -1,16 +1,10 @@
 import { useRef, useState } from "react";
-import type { GuestPlace, PlaceType } from "@/generated/api/types.gen";
+import type { GuestPlace, PlaceSnapshot } from "@/generated/api/types.gen";
+import { PLACE_TYPE_LABELS } from "../places/PlaceSummary";
 import { fetchGuestPlaces, PlacesUnavailableError, PlacesUpstreamError } from "./guestApi";
 
 const PRIVACY_NOTICE =
   "Координаты используются только для поиска мест рядом через Mapbox и не сохраняются в бронировании";
-
-const PLACE_TYPE_LABELS: Record<PlaceType, string> = {
-  cafe: "Кафе",
-  park: "Парк",
-  restaurant: "Ресторан",
-  beach: "Пляж",
-};
 
 function formatDistance(distanceMeters: number): string {
   if (distanceMeters < 1000) {
@@ -47,7 +41,27 @@ function geolocationErrorMessage(error: GeolocationPositionError): string {
 
 type SearchState = "idle" | "searching" | "ready" | "error";
 
-export function GuestPlaceStep() {
+function toPlaceSnapshot(place: GuestPlace): PlaceSnapshot {
+  const snapshot: PlaceSnapshot = {
+    id: place.id,
+    name: place.name,
+    longitude: place.longitude,
+    latitude: place.latitude,
+    type: place.type,
+    source: "mapbox",
+  };
+  if (place.address) {
+    snapshot.address = place.address;
+  }
+  return snapshot;
+}
+
+type GuestPlaceStepProps = {
+  selectedPlace: PlaceSnapshot | null;
+  onSelectedPlaceChange: (place: PlaceSnapshot | null) => void;
+};
+
+export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPlaceStepProps) {
   const [searchState, setSearchState] = useState<SearchState>("idle");
   const [areaName, setAreaName] = useState<string | null>(null);
   const [places, setPlaces] = useState<GuestPlace[]>([]);
@@ -155,25 +169,51 @@ export function GuestPlaceStep() {
             </p>
           ) : (
             <ul aria-label="Найденные места" className="mt-3 grid gap-2">
-              {places.map((place) => (
-                <li
-                  className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
-                  key={place.id}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">{place.name}</span>
-                    <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-primary">
-                      {PLACE_TYPE_LABELS[place.type]}
-                    </span>
-                  </div>
-                  {place.address ? (
-                    <p className="mt-1 text-sm text-muted-foreground">{place.address}</p>
-                  ) : null}
-                  <p className="mt-1 text-sm font-medium tabular-nums text-slate-700">
-                    {formatDistance(place.distanceMeters)}
-                  </p>
-                </li>
-              ))}
+              {places.map((place) => {
+                const isSelected = selectedPlace?.id === place.id;
+                return (
+                  <li
+                    className={`rounded-2xl border p-4 transition ${
+                      isSelected
+                        ? "border-primary bg-blue-50 ring-2 ring-primary/15"
+                        : "border-slate-200 bg-slate-50/60"
+                    }`}
+                    key={place.id}
+                  >
+                    <button
+                      aria-pressed={isSelected}
+                      className="w-full text-left"
+                      onClick={() => onSelectedPlaceChange(toPlaceSnapshot(place))}
+                      type="button"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{place.name}</span>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-blue-100">
+                          {PLACE_TYPE_LABELS[place.type]}
+                        </span>
+                      </div>
+                      {place.address ? (
+                        <p className="mt-1 text-sm text-muted-foreground">{place.address}</p>
+                      ) : null}
+                      <p className="mt-1 text-sm font-medium tabular-nums text-slate-700">
+                        {formatDistance(place.distanceMeters)}
+                      </p>
+                      {isSelected ? (
+                        <p className="mt-2 text-xs font-semibold text-primary">Выбрано</p>
+                      ) : null}
+                    </button>
+                    {isSelected ? (
+                      <button
+                        className="mt-3 min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 transition hover:border-primary hover:text-primary"
+                        onClick={() => onSelectedPlaceChange(null)}
+                        type="button"
+                      >
+                        Снять выбор
+                      </button>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

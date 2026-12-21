@@ -59,6 +59,10 @@ export type Booking = {
      * Computed by the service from startAt and the snapshotted duration.
      */
     endAt: OwnerTimestamp;
+    /**
+     * Immutable meeting place snapshot; omitted when the guest did not choose a place.
+     */
+    place?: PlaceSnapshot;
 };
 
 /**
@@ -72,6 +76,10 @@ export type CreateBookingRequest = {
      * Must be one of the currently available starts and use the owner's offset.
      */
     startAt: OwnerTimestamp;
+    /**
+     * Optional meeting place selected by the guest.
+     */
+    place?: PlaceSnapshot;
 };
 
 /**
@@ -168,6 +176,21 @@ export type OwnerAvailability = {
  * The offset is not a time zone and never changes for daylight saving time.
  */
 export type OwnerTimestamp = string;
+
+/**
+ * Immutable snapshot of the place selected for a booking. The guest's source
+ * coordinates, areaName, distanceMeters and unselected search results are not
+ * part of it; address is omitted when absent.
+ */
+export type PlaceSnapshot = {
+    id: string;
+    name: string;
+    address?: string;
+    longitude: number;
+    latitude: number;
+    type: PlaceType;
+    source: 'mapbox';
+};
 
 export type PlaceType = 'cafe' | 'park' | 'restaurant' | 'beach';
 

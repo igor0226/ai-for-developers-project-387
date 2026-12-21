@@ -22,6 +22,15 @@ public enum PlaceType {
         return value;
     }
 
+    public static PlaceType fromValue(String value) {
+        for (PlaceType type : values()) {
+            if (type.value.equals(value)) {
+                return type;
+            }
+        }
+        return null;
+    }
+
     String mapboxCategory() {
         return mapboxCategory;
     }

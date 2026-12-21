@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
-import type { AvailabilityWindow, Booking, MeetingType } from "@/generated/api/types.gen";
+import type {
+  AvailabilityWindow,
+  Booking,
+  MeetingType,
+  PlaceSnapshot,
+} from "@/generated/api/types.gen";
 import {
   createGuestBookingRequest,
   fetchGuestAvailability,
@@ -9,6 +14,7 @@ import {
 } from "./guestApi";
 import { SharedCalendar, type CalendarDate } from "../calendar/SharedCalendar";
 import { GuestPlaceStep } from "./GuestPlaceStep";
+import { PlaceSummary } from "../places/PlaceSummary";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -37,6 +43,7 @@ export function GuestCalendarPage() {
   const [availabilityError, setAvailabilityError] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceSnapshot | null>(null);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [bookingState, setBookingState] = useState<"idle" | "submitting" | "conflict" | "error">(
     "idle",
@@ -101,6 +108,7 @@ export function GuestCalendarPage() {
       const createdBooking = await createGuestBookingRequest({
         meetingTypeId: selectedType.id,
         startAt: selectedStart,
+        ...(selectedPlace ? { place: selectedPlace } : {}),
       });
       setBooking(createdBooking);
       setBookingState("idle");
@@ -314,7 +322,13 @@ export function GuestCalendarPage() {
             ) : null}
           </section>
         )}
-        {selectedType && selectedStart ? <GuestPlaceStep key={selectedStart} /> : null}
+        {selectedType && selectedStart ? (
+          <GuestPlaceStep
+            key={selectedStart}
+            onSelectedPlaceChange={setSelectedPlace}
+            selectedPlace={selectedPlace}
+          />
+        ) : null}
         {booking && (
           <section
             aria-live="polite"
@@ -335,6 +349,7 @@ export function GuestCalendarPage() {
               {formatOwnerDate(booking.startAt.slice(0, 10))}, {formatOwnerTime(booking.startAt)}–
               {formatOwnerTime(booking.endAt)}
             </p>
+            {booking.place ? <PlaceSummary place={booking.place} /> : null}
             <p className="mt-3 text-xs text-emerald-800">Номер бронирования: {booking.bookingId}</p>
           </section>
         )}

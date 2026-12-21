@@ -199,6 +199,8 @@ model CreateBookingRequest {
   meetingTypeId: MeetingTypeId;
   /** Must be one of the currently available starts and use the owner's offset. */
   startAt: OwnerTimestamp;
+  /** Optional meeting place selected by the guest. */
+  place?: PlaceSnapshot;
 }
 
 /**
@@ -214,6 +216,8 @@ model Booking {
   startAt: OwnerTimestamp;
   /** Computed by the service from startAt and the snapshotted duration. */
   endAt: OwnerTimestamp;
+  /** Immutable meeting place snapshot; omitted when the guest did not choose a place. */
+  place?: PlaceSnapshot;
 }
 
 model MeetingTypeSnapshot {
@@ -291,6 +295,31 @@ union PlaceType {
   park: "park",
   restaurant: "restaurant",
   beach: "beach",
+}
+
+/**
+ * Immutable snapshot of the place selected for a booking. The guest's source
+ * coordinates, areaName, distanceMeters and unselected search results are not
+ * part of it; address is omitted when absent.
+ */
+model PlaceSnapshot {
+  @minLength(1)
+  @maxLength(256)
+  id: string;
+  @minLength(1)
+  @maxLength(200)
+  name: string;
+  @minLength(1)
+  @maxLength(500)
+  address?: string;
+  @minValue(-180)
+  @maxValue(180)
+  longitude: float64;
+  @minValue(-90)
+  @maxValue(90)
+  latitude: float64;
+  type: PlaceType;
+  source: "mapbox";
 }
 
 /**
