@@ -1,5 +1,7 @@
 FROM node:26-bookworm-slim AS frontend-build
 
+ARG VITE_MAPBOX_ACCESS_TOKEN=""
+
 WORKDIR /workspace
 
 RUN npm install --global pnpm@12.26.0
@@ -11,7 +13,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY api ./api
 COPY frontend ./frontend
-RUN pnpm --dir frontend build
+RUN VITE_MAPBOX_ACCESS_TOKEN="$VITE_MAPBOX_ACCESS_TOKEN" pnpm --dir frontend build
 
 FROM eclipse-temurin:25-jdk AS backend-build
 
@@ -38,6 +40,8 @@ RUN apt-get update \
 WORKDIR /app
 
 ENV PORT=8080
+# Optional runtime Mapbox token; pass with `docker run -e MAPBOX_ACCESS_TOKEN=...`.
+ENV MAPBOX_ACCESS_TOKEN=""
 
 COPY --from=backend-build --chown=app:app /workspace/app.jar ./app.jar
 COPY --from=frontend-build --chown=app:app /workspace/frontend/dist/ /usr/share/nginx/html/

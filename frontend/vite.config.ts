@@ -8,6 +8,7 @@ const rootDirectory = path.dirname(fileURLToPath(import.meta.url));
 const backendOrigin = `http://127.0.0.1:${process.env.BACKEND_PORT ?? 8081}`;
 
 export default defineConfig({
+  envDir: path.resolve(rootDirectory, ".."),
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
