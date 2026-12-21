@@ -37,6 +37,7 @@ permissions: {}
 
 jobs:
   admission:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     concurrency:
       group: ai-admission-${{ inputs.workflow }}-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.event.number || github.run_id }}

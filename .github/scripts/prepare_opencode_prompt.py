@@ -46,6 +46,9 @@ def main() -> None:
         'If creating a pull request, use exactly '
         '`GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr create ...` '
         "so CI and review workflows run. "
+        "To mark a draft pull request ready for review, use "
+        '`GH_TOKEN="$AGENT_GITHUB_TOKEN" gh pr ready ...` '
+        "so the ready_for_review event starts AI QA and AI Review. "
         "For ordinary issue/PR/review-thread replies and issue creation, "
         "use the default `GH_TOKEN` (the workflow GITHUB_TOKEN), "
         "not AGENT_GITHUB_TOKEN, so those events do not recursively trigger workflows. "

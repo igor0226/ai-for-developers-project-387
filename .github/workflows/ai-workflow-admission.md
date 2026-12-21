@@ -18,11 +18,14 @@ jobs:
     # Run the model only after admission has reserved its attempt.
 ```
 
-The reusable workflow admits `opened` and `synchronize` pull request events, or
-an explicit `/ai-review` or `/ai-qa` command in a newly created PR conversation
-or review comment. It rejects untrusted or bot actors, non-PR issues, and fork
-PRs. The `workflow` input selects both the command and its independent budget:
-five attempts for `review`, three for `qa`.
+The reusable workflow admits `opened`, `synchronize`, and `ready_for_review`
+events for PRs that are ready for review. It also accepts explicit `/ai-review`
+or `/ai-qa` commands in new PR conversation or review comments once the PR is
+ready. Admission checks the current draft status through the GitHub API before
+reserving an attempt, so drafts use no budget. It rejects untrusted or bot
+actors, non-PR issues, and fork PRs. The `workflow` input selects the command
+and its budget of five attempts for `review` or three for `qa`.
+
 The caller needs `pull-requests: write` so admission can create and update its
 hidden budget comment.
 
