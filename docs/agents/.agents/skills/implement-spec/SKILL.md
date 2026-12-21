@@ -24,19 +24,22 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
-3. Create the integration branch. If the issue tracker closes work through PRs, or the user asks for one, open a draft PR after the first merge in step 5 (a branch with no commits ahead of main can't open one), marked as closing the spec and tickets.
+3. Create the integration branch and record its starting commit as the review base. If the issue tracker closes work through PRs, or the user asks for one, open a draft PR after the first merge, marked as closing the spec and tickets.
 
-4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
-   - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
-   - calls the Skill tool with `tdd` to build the ticket;
-   - merges the integration branch tip into its own branch before reporting done
+4. Start all ready tickets in parallel, within the available agent slots. Dispatch each ticket to a fresh **implementer subagent** on its own branch and worktree, based on the integration branch tip at dispatch. Give each implementer the ticket and the following handoff instructions:
+   - Use `tdd` to implement the ticket. Follow the repository's verification instructions in your own worktree. The full `mise run check` uses that worktree's app ports and can run alongside other tickets' checks.
+   - Commit and report the commit SHA, checks run, and any blockers. The dispatch commit is your base through handoff. The coordinator handles synchronization with the latest integration tip during merge.
+   - Hand off after verification. Local code review belongs to the integration phase.
 
-5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
+5. As each implementer finishes, have a **merger subagent** merge its commit in the integration worktree, resolving conflicts there. Allow only one merge at a time. Other implementers keep working while merges proceed. Start newly unblocked tickets on the updated integration tip as soon as slots are available. Each ticket is complete when its work has been integrated.
 
-6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
+6. Once all ticket branches are merged, run local `code-review` against the recorded base on the integration branch. Each call to `code-review` counts as one round, including both review axes. The budget is two rounds for the entire spec.
+   - Stop reviewing when a round reports no actionable findings.
+   - If the first round finds actionable issues, have a fresh implementer apply fixes on the integration branch and run focused checks. Use the second round if the diff changed.
+   - After the second round, apply any remaining actionable fixes with focused checks and record unresolved findings. Proceed to final verification.
 
-7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
+7. Verify the final integrated commit from the integration worktree. Run `mise run check` for code or configuration changes and `mise run build` when production compilation or bundling changed. For documentation-only changes, run `git diff --check` between the review base and the final commit. If checks require fixes, rerun the affected checks and verify the new final commit without restarting the review loop.
 
-8. If a draft PR exists, rewrite its body (keeping the closing references), comment the code review's reports on it and mark it ready for review. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch.
+8. If verification passes and blocking findings are resolved, update the draft PR body, preserve closing references, post the review reports, and mark the PR ready. Without a PR, resolve the tickets through the issue tracker and report the integration branch. If verification is blocked or fails, report the remaining issues and keep the work open.
 
-9. Clean up all **implementer subagent** worktrees.
+9. Clean up the worktrees whose commits are safely merged.

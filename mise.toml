@@ -15,10 +15,10 @@ NODE_ENV = "development"
 JAVA_TOOL_OPTIONS = "-Dfile.encoding=UTF-8"
 
 [daemons.backend]
-run = "exec ./gradlew bootRun"
+run = 'export SERVER_PORT="$PORT"; exec ./gradlew bootRun'
 dir = "backend"
-port = 8081
-ready_http = { url = "http://127.0.0.1:8081/health", timeout = "2m" }
+port = { auto = true, base = 8081 }
+ready_http = { url = "http://127.0.0.1:{{ port }}/health", timeout = "2m" }
 watch = [
   "backend/src/**/*.java",
   "backend/build.gradle.kts",
@@ -28,8 +28,8 @@ watch = [
 [daemons.frontend]
 run = "exec pnpm dev"
 dir = "frontend"
-port = 5173
-ready_http = { url = "http://127.0.0.1:5173/", timeout = "90s" }
+port = { auto = true, base = 5173 }
+ready_http = { url = "http://127.0.0.1:{{ port }}/", timeout = "90s" }
 
 [daemon_groups]
 default = ["backend", "frontend"]

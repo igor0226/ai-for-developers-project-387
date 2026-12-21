@@ -123,6 +123,8 @@ def evaluate_request(
     number = pull_request_number(event_name, event)
     if number is None or pull_request.get("number") != number:
         return {"eligible": "false"}
+    if pull_request.get("draft") is not False:
+        return {"eligible": "false"}
 
     head = pull_request.get("head") or {}
     base = pull_request.get("base") or {}
@@ -137,7 +139,7 @@ def evaluate_request(
         return {"eligible": "false"}
 
     if event_name == "pull_request":
-        if event.get("action") not in {"opened", "synchronize"}:
+        if event.get("action") not in {"opened", "synchronize", "ready_for_review"}:
             return {"eligible": "false"}
         actor = event.get("sender") or pull_request.get("user")
         association = pull_request.get("author_association")
