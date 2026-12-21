@@ -59,9 +59,14 @@ function toPlaceSnapshot(place: GuestPlace): PlaceSnapshot {
 type GuestPlaceStepProps = {
   selectedPlace: PlaceSnapshot | null;
   onSelectedPlaceChange: (place: PlaceSnapshot | null) => void;
+  onSkip: () => void;
 };
 
-export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPlaceStepProps) {
+export function GuestPlaceStep({
+  selectedPlace,
+  onSelectedPlaceChange,
+  onSkip,
+}: GuestPlaceStepProps) {
   const [searchState, setSearchState] = useState<SearchState>("idle");
   const [areaName, setAreaName] = useState<string | null>(null);
   const [places, setPlaces] = useState<GuestPlace[]>([]);
@@ -135,6 +140,13 @@ export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPl
           type="button"
         >
           {isSearching ? "Ищем места рядом…" : "Найти места рядом"}
+        </button>
+        <button
+          className="min-h-11 shrink-0 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 transition hover:border-primary hover:text-primary"
+          onClick={onSkip}
+          type="button"
+        >
+          Пропустить — выбрать без места
         </button>
         <p className="text-sm leading-6 text-muted-foreground">{PRIVACY_NOTICE}</p>
       </div>

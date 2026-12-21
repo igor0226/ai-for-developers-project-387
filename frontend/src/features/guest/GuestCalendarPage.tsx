@@ -44,6 +44,8 @@ export function GuestCalendarPage() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<PlaceSnapshot | null>(null);
+  const [placeStepSkipped, setPlaceStepSkipped] = useState(false);
+  const [placeDraftVersion, setPlaceDraftVersion] = useState(0);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [bookingState, setBookingState] = useState<"idle" | "submitting" | "conflict" | "error">(
     "idle",
@@ -78,6 +80,7 @@ export function GuestCalendarPage() {
     setSelectedType(meetingType);
     setSelectedDate(null);
     setSelectedStart(null);
+    resetPlaceDraft();
     setBooking(null);
     setBookingState("idle");
     setAvailability(null);
@@ -98,6 +101,16 @@ export function GuestCalendarPage() {
     }
   }
 
+  function resetPlaceDraft() {
+    setSelectedPlace(null);
+    setPlaceDraftVersion((version) => version + 1);
+  }
+
+  function skipPlaceStep() {
+    resetPlaceDraft();
+    setPlaceStepSkipped(true);
+  }
+
   async function submitBooking() {
     if (!selectedType || !selectedStart) {
       return;
@@ -112,9 +125,12 @@ export function GuestCalendarPage() {
       });
       setBooking(createdBooking);
       setBookingState("idle");
+      resetPlaceDraft();
+      setPlaceStepSkipped(false);
     } catch (error) {
       if (error instanceof SlotUnavailableError) {
         setSelectedStart(null);
+        resetPlaceDraft();
         setBookingState("conflict");
       } else {
         setBookingState("error");
@@ -130,6 +146,7 @@ export function GuestCalendarPage() {
     setBookingState("idle");
     setSelectedDate(null);
     setSelectedStart(null);
+    resetPlaceDraft();
     try {
       const window = await fetchGuestAvailability(selectedType.id);
       setAvailability(window);
@@ -266,8 +283,15 @@ export function GuestCalendarPage() {
                   onDateSelect={(date) => {
                     setSelectedDate(date);
                     setSelectedStart(null);
+                    resetPlaceDraft();
                   }}
-                  onEntrySelect={(entry) => setSelectedStart(entry.id)}
+                  onEntrySelect={(entry) => {
+                    if (entry.id === selectedStart) {
+                      return;
+                    }
+                    setSelectedStart(entry.id);
+                    resetPlaceDraft();
+                  }}
                   selectedDate={selectedDate}
                   selectedEntryId={selectedStart}
                 />
@@ -322,10 +346,11 @@ export function GuestCalendarPage() {
             ) : null}
           </section>
         )}
-        {selectedType && selectedStart ? (
+        {selectedType && selectedStart && !placeStepSkipped ? (
           <GuestPlaceStep
-            key={selectedStart}
+            key={`${selectedStart}:${placeDraftVersion}`}
             onSelectedPlaceChange={setSelectedPlace}
+            onSkip={skipPlaceStep}
             selectedPlace={selectedPlace}
           />
         ) : null}
