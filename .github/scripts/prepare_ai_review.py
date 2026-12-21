@@ -147,7 +147,7 @@ def prepare_prompt(
         workflow_url=workflow_url,
     )
     validation_context = {
-        "allowed_ci_runs": list(
+        "trusted_ci_urls": list(
             dict.fromkeys(
                 item["url"]
                 for item in ci_context

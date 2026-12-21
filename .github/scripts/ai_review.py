@@ -1,5 +1,4 @@
 import json
-import re
 from typing import Any
 
 
@@ -31,9 +30,9 @@ Security boundary:
 - Report actionable defects only. If there are none, return an empty findings array.
 
 Return exactly one JSON object with this shape and no Markdown fences:
-{{"reviewed_sha":"{head_sha}","summary":"...","findings":[{{"path":"repository-relative/path","line":1,"side":"RIGHT","title":"short defect","body":"specific explanation","commands":["read-only verification command or static reasoning"],"ci_runs":["verified CI/Actions URL"],"risk":"possible broken behavior and affected actors","rollback":{{"git_action":"specific Git action","verification":"how to verify restored behavior"}}}}]}}
+{{"reviewed_sha":"{head_sha}","summary":"...","findings":[{{"path":"repository-relative/path","line":1,"side":"RIGHT","title":"short defect","body":"specific explanation","commands":["read-only verification command or static reasoning"],"risk":"possible broken behavior and affected actors","rollback":{{"git_action":"specific Git action","verification":"how to verify restored behavior"}}}}]}}
 
-Every finding must identify a changed diff line and its LEFT/RIGHT side, include the exact checked SHA, verification commands, relevant CI/Actions URLs (use the workflow URL when no applicable run exists), user-visible risk with affected actors, and a Git rollback action plus verification. Do not return APPROVE or REQUEST_CHANGES.
+Every finding must identify a changed diff line and its LEFT/RIGHT side, include verification commands, user-visible risk with affected actors, and a Git rollback action plus verification. Do not include CI/Actions URLs in the JSON; verified links and the checked SHA are attached automatically. Do not return APPROVE or REQUEST_CHANGES.
 
 Checked head SHA: {head_sha}
 Review workflow run: {workflow_url}
@@ -79,7 +78,7 @@ def create_review_request(
     *,
     expected_sha: str,
     workflow_url: str,
-    allowed_ci_runs: set[str] | None = None,
+    trusted_ci_urls: list[str] | None = None,
     changed_lines: set[tuple[str, str, int]] | None = None,
 ) -> dict[str, Any]:
     """Validate model output and render a COMMENT-only GitHub review request."""
@@ -132,17 +131,7 @@ def create_review_request(
         verification = _required_text(
             rollback.get("verification"), "rollback verification"
         )
-        ci_runs = finding.get("ci_runs")
-        if not isinstance(ci_runs, list) or any(
-            not isinstance(url, str)
-            or not re.fullmatch(r"https://[^\s]+", url)
-            for url in ci_runs
-        ):
-            raise ValueError(f"Finding {index + 1} has invalid CI/Actions links")
-        valid_ci_runs = (allowed_ci_runs or set()) | {workflow_url}
-        if any(url not in valid_ci_runs for url in ci_runs):
-            raise ValueError(f"Finding {index + 1} cites an unverified CI/Actions link")
-        urls = list(dict.fromkeys([*ci_runs, workflow_url]))
+        urls = list(dict.fromkeys([*(trusted_ci_urls or []), workflow_url]))
         rendered_body = "\n\n".join(
             [
                 body,
