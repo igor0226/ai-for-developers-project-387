@@ -26,8 +26,6 @@ def main(arguments: list[str] | None = None) -> None:
             _CONTAINER,
             "--network",
             _NETWORK,
-            "--publish",
-            "127.0.0.1:8080:8080",
             args.image,
         ],
         check=True,
