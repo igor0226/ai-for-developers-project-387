@@ -62,6 +62,12 @@ mise run check
 
 Доступны и отдельные задачи: `mise run lint`, `mise run typecheck`, `mise run test`, `mise run build`, `mise run format`, `mise run generate`.
 
+### Параллельная работа в Git worktree
+
+В основной рабочей копии фронтенд использует порт `5173`, бэкенд — `8081`. Для связанных worktree mise рассчитывает пару портов и передаёт её приложению и проверкам. Запускайте `mise run check` в каждом worktree. Текущие порты покажет `mise daemons ls --json`.
+
+Если порт занят или нужен конкретный номер, скопируйте нужную секцию `[daemons.frontend]` или `[daemons.backend]` из `mise.toml` в `mise.local.toml` в этом worktree и замените `port` на свободный номер, например `port = 15173` для фронтенда или `port = 18081` для бэкенда. Git игнорирует `mise.local.toml`. Для уже запущенных процессов после смены портов выполните `mise daemons restart` в том же worktree.
+
 ## GitHub-агент OpenCode
 
 Workflow [`.github/workflows/opencode.yml`](.github/workflows/opencode.yml) запускает OpenCode по новым комментариям (`types: [created]`):

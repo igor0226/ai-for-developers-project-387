@@ -10,7 +10,7 @@
 
 ## Verify changes
 
-- For work on a single branch, run `mise run check` before handing off code or configuration changes. For parallel ticket work, follow the repository's [`implement-spec` skill](.agents/skills/implement-spec/SKILL.md). The integration coordinator runs the full gate on the combined changes.
+- Run `mise run check` before handing off code or configuration changes. For parallel ticket work, follow the repository's [`implement-spec` skill](.agents/skills/implement-spec/SKILL.md) and run checks in your own worktree.
 - If a change affects production compilation or bundling, include `mise run build` in final verification.
 - Use the focused test commands above while iterating. For documentation-only changes, run `git diff --check`.
 - Use Conventional Commit messages in the form `type: description` or `type(scope): description`, with types such as `feat`, `fix`, and `chore`. For implementation commits, include the issue reference for the ticket being closed, e.g. `feat: запись на свободный слот (#12)`.
@@ -29,7 +29,7 @@
 ## Runtime and CI
 
 - The app implements meeting types, owner availability, guest bookings, and owner booking views. Runtime data is in memory only; there is no persistent database.
-- The frontend daemon listens on `127.0.0.1:5173`, backend on `127.0.0.1:8081`; Vite proxies API requests to the backend.
+- The app daemons listen on loopback. Linked worktrees get their own ports. To inspect or override those ports, see [parallel work in Git worktrees](../../README.md#параллельная-работа-в-git-worktree).
 - The project Dockerfile builds and runs the app. CI and release workflow definitions live in the repository-root `.github/workflows/` alongside the preserved Hexlet workflow.
 - Git hooks are configured in `hk.pkl`; install them per clone with `hk install --mise`.
 

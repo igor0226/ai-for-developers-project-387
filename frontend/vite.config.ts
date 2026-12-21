@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const rootDirectory = path.dirname(fileURLToPath(import.meta.url));
+const backendOrigin = `http://127.0.0.1:${process.env.BACKEND_PORT ?? 8081}`;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -15,11 +16,11 @@ export default defineConfig({
   },
   server: {
     host: "127.0.0.1",
-    port: 5173,
+    port: Number(process.env.FRONTEND_PORT ?? 5173),
     strictPort: true,
     proxy: {
-      "/api": "http://127.0.0.1:8081",
-      "/health": "http://127.0.0.1:8081",
+      "/api": backendOrigin,
+      "/health": backendOrigin,
     },
   },
 });
