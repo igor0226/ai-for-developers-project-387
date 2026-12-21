@@ -91,6 +91,31 @@ export type CreateMeetingTypeRequest = {
  */
 export type FixedUtcOffset = string;
 
+export type GuestPlace = {
+    id: string;
+    name: string;
+    /**
+     * Single ready-to-show address line; omitted when Mapbox has no address.
+     */
+    address?: string;
+    longitude: number;
+    latitude: number;
+    type: PlaceType;
+    /**
+     * Haversine distance in metres computed by the backend.
+     */
+    distanceMeters: number;
+};
+
+/**
+ * Up to ten nearest places within 2 km of the guest. areaName is determined
+ * by reverse geocoding and omitted when it cannot be resolved.
+ */
+export type GuestPlacesResponse = {
+    areaName?: string;
+    places: Array<GuestPlace>;
+};
+
 export type HealthResponse = {
     status: 'ok';
 };
@@ -145,6 +170,27 @@ export type OwnerAvailability = {
  * The offset is not a time zone and never changes for daylight saving time.
  */
 export type OwnerTimestamp = string;
+
+/**
+ * Fixed meeting-place categories supported by guest place search.
+ */
+export type PlaceType = 'cafe' | 'park' | 'restaurant' | 'beach';
+
+/**
+ * Returned when the backend has no Mapbox access token configured.
+ */
+export type PlacesUnavailableError = {
+    code: 'PLACES_UNAVAILABLE';
+    message: string;
+};
+
+/**
+ * Returned when all Mapbox place categories fail or the upstream timeout expires.
+ */
+export type PlacesUpstreamError = {
+    code: 'PLACES_UPSTREAM_ERROR';
+    message: string;
+};
 
 export type ReplaceOwnerAvailabilityRequest = {
     utcOffset: FixedUtcOffset;
@@ -265,6 +311,42 @@ export type ListGuestMeetingTypesResponses = {
 };
 
 export type ListGuestMeetingTypesResponse = ListGuestMeetingTypesResponses[keyof ListGuestMeetingTypesResponses];
+
+export type SearchGuestPlacesData = {
+    body?: never;
+    path?: never;
+    query: {
+        longitude: number;
+        latitude: number;
+    };
+    url: '/api/v1/guest/places';
+};
+
+export type SearchGuestPlacesErrors = {
+    /**
+     * The server could not understand the request due to invalid syntax.
+     */
+    400: InvalidRequestError;
+    /**
+     * Server error
+     */
+    502: PlacesUpstreamError;
+    /**
+     * Service unavailable.
+     */
+    503: PlacesUnavailableError;
+};
+
+export type SearchGuestPlacesError = SearchGuestPlacesErrors[keyof SearchGuestPlacesErrors];
+
+export type SearchGuestPlacesResponses = {
+    /**
+     * The request has succeeded.
+     */
+    200: GuestPlacesResponse;
+};
+
+export type SearchGuestPlacesResponse = SearchGuestPlacesResponses[keyof SearchGuestPlacesResponses];
 
 export type GetOwnerAvailabilityData = {
     body?: never;

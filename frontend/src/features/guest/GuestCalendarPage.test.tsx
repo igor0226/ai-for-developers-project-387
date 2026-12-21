@@ -11,12 +11,90 @@ const meetingTypes = [
     isActive: true,
   },
   {
+    id: "planning",
+    title: "Планирование",
+    duration: 45,
+    isActive: true,
+  },
+  {
     id: "inactive",
     title: "Неактивная встреча",
     duration: 30,
     isActive: false,
   },
 ];
+
+const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+
+function installGeolocation(accuracy = 50, longitude = 37.62, latitude = 55.75) {
+  const getCurrentPosition = vi.fn<(success: (position: GeolocationPosition) => void) => void>(
+    (success) => {
+      success({
+        coords: {
+          accuracy,
+          altitude: null,
+          altitudeAccuracy: null,
+          heading: null,
+          latitude,
+          longitude,
+          speed: null,
+          toJSON: () => ({}),
+        },
+        timestamp: Date.now(),
+        toJSON: () => ({}),
+      });
+    },
+  );
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: { getCurrentPosition },
+  });
+  return getCurrentPosition;
+}
+
+function placesResponse(overrides: Record<string, unknown> = {}) {
+  return {
+    areaName: "Москва",
+    places: [
+      {
+        id: "cafe-pushkin",
+        name: "Кафе Пушкинъ",
+        address: "Тверская ул., 26",
+        longitude: 37.61,
+        latitude: 55.76,
+        type: "cafe",
+        distanceMeters: 270,
+      },
+      {
+        id: "park-gorky",
+        name: "Парк Горького",
+        longitude: 37.6,
+        latitude: 55.73,
+        type: "park",
+        distanceMeters: 1250,
+      },
+      {
+        id: "restaurant-1",
+        name: "Ресторан «Огонёк»",
+        address: "Пятницкая ул., 1",
+        longitude: 37.63,
+        latitude: 55.74,
+        type: "restaurant",
+        distanceMeters: 980,
+      },
+      {
+        id: "beach-1",
+        name: "Пляж «Серебряный бор»",
+        address: "Серебряный бор",
+        longitude: 37.65,
+        latitude: 55.78,
+        type: "beach",
+        distanceMeters: 1990,
+      },
+    ],
+    ...overrides,
+  };
+}
 
 function availability(slots: { startAt: string }[] = []) {
   const start = new Date("2026-12-14T00:00:00Z");
@@ -65,6 +143,11 @@ function openBookingPage() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  if (originalGeolocation) {
+    Object.defineProperty(navigator, "geolocation", originalGeolocation);
+  } else {
+    Reflect.deleteProperty(navigator, "geolocation");
+  }
 });
 
 describe("guest calendar", () => {
@@ -361,5 +444,158 @@ describe("guest calendar", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Не удалось загрузить свободные слоты.",
     );
+  });
+
+  it("shows the optional place step for any active type after a slot and requests geolocation only on click", async () => {
+    const getCurrentPosition = installGeolocation();
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/guest/places")) {
+        return Promise.resolve(jsonResponse(placesResponse()));
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    openBookingPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Планирование.*45 минут/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
+    expect(screen.queryByRole("button", { name: "Найти места рядом" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Координаты используются только для поиска мест рядом через Mapbox и не сохраняются в бронировании",
+      ),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "09:05" }));
+
+    expect(await screen.findByRole("button", { name: "Найти места рядом" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "Координаты используются только для поиска мест рядом через Mapbox и не сохраняются в бронировании",
+      ),
+    ).toBeVisible();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.some(([input]) => requestUrl(input).includes("/guest/places")),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+
+    await waitFor(() => expect(getCurrentPosition).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Вот какие места могут подойти для видеовстречи в Москва",
+      }),
+    ).toBeVisible();
+    const placesCalls = fetchMock.mock.calls.filter(([input]) =>
+      requestUrl(input).includes("/guest/places"),
+    );
+    expect(placesCalls).toHaveLength(1);
+    const placesUrl = new URL(requestUrl(placesCalls[0][0]), "http://localhost");
+    expect(placesUrl.pathname).toBe("/api/v1/guest/places");
+    expect(placesUrl.searchParams.get("longitude")).toBe("37.62");
+    expect(placesUrl.searchParams.get("latitude")).toBe("55.75");
+  });
+
+  it("shows the approximate-location warning, area heading, list labels, addresses, and distances", async () => {
+    installGeolocation(1500, 37.62, 55.75);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.includes("/meeting-types")) {
+          return Promise.resolve(jsonResponse(meetingTypes));
+        }
+        if (url.includes("/guest/places")) {
+          return Promise.resolve(jsonResponse(placesResponse()));
+        }
+        return Promise.resolve(
+          jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+        );
+      }),
+    );
+    openBookingPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Знакомство.*20 минут/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "09:05" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Найти места рядом" }));
+
+    expect(
+      await screen.findByText("Местоположение определено приблизительно (≈ 1,5 км)"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: "Вот какие места могут подойти для видеовстречи в Москва",
+      }),
+    ).toBeVisible();
+    const placesList = screen.getByRole("list", { name: "Найденные места" });
+    expect(within(placesList).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(placesList).getByText("Кафе Пушкинъ")).toBeVisible();
+    expect(within(placesList).getByText("Кафе")).toBeVisible();
+    expect(within(placesList).getByText("Парк")).toBeVisible();
+    expect(within(placesList).getByText("Ресторан")).toBeVisible();
+    expect(within(placesList).getByText("Пляж")).toBeVisible();
+    expect(within(placesList).getByText("Тверская ул., 26")).toBeVisible();
+    expect(within(placesList).getByText("270 м")).toBeVisible();
+    expect(within(placesList).getByText("1,3 км")).toBeVisible();
+    expect(within(placesList).getByText("980 м")).toBeVisible();
+    expect(within(placesList).getByText("2 км")).toBeVisible();
+  });
+
+  it("uses a neutral heading and no accuracy warning when areaName is absent and location is accurate", async () => {
+    installGeolocation(50, 37.62, 55.75);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.includes("/meeting-types")) {
+          return Promise.resolve(jsonResponse(meetingTypes));
+        }
+        if (url.includes("/guest/places")) {
+          return Promise.resolve(
+            jsonResponse(
+              placesResponse({
+                areaName: undefined,
+                places: [
+                  {
+                    id: "park-1",
+                    name: "Летний парк",
+                    longitude: 37.6,
+                    latitude: 55.7,
+                    type: "park",
+                    distanceMeters: 500,
+                  },
+                ],
+              }),
+            ),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+        );
+      }),
+    );
+    openBookingPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Знакомство.*20 минут/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "09:05" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Найти места рядом" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Вот какие места могут подойти для видеовстречи",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText(/приблизительно/i)).not.toBeInTheDocument();
+    const placesList = screen.getByRole("list", { name: "Найденные места" });
+    expect(within(placesList).getByText("Летний парк")).toBeVisible();
+    expect(within(placesList).getByText("Парк")).toBeVisible();
+    expect(within(placesList).getByText("500 м")).toBeVisible();
   });
 });
