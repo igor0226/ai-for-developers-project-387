@@ -63,6 +63,14 @@ export class PlacesUpstreamError extends Error {
   }
 }
 
+function apiErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 export async function fetchGuestPlaces(
   longitude: number,
   latitude: number,
@@ -72,10 +80,11 @@ export async function fetchGuestPlaces(
     query: { longitude, latitude },
   });
   if (result.error) {
-    if (result.response?.status === 503) {
+    const code = apiErrorCode(result.error);
+    if (result.response?.status === 503 || code === "PLACES_UNAVAILABLE") {
       throw new PlacesUnavailableError();
     }
-    if (result.response?.status === 502) {
+    if (result.response?.status === 502 || code === "PLACES_UPSTREAM_ERROR") {
       throw new PlacesUpstreamError();
     }
     throw new Error("Unable to load nearby places.");

@@ -87,6 +87,7 @@ function requestUrl(input: RequestInfo | URL): string {
 }
 
 const originalGeolocation = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+const originalIsSecureContext = Object.getOwnPropertyDescriptor(window, "isSecureContext");
 
 type GeolocationStub = (
   success: PositionCallback,
@@ -124,6 +125,55 @@ function stubBookingFetch(
   return fetchMock;
 }
 
+function stubBookingFlowWithPlaces(places: () => Promise<Response>) {
+  const createdBooking = {
+    bookingId: "booking-place-error",
+    meetingTypeSnapshot: {
+      id: "intro",
+      title: "Знакомство",
+      description: "Короткий разговор",
+      duration: 20,
+    },
+    guestProfileId: "guest-profile",
+    startAt: "2026-12-14T09:05:00+05:30",
+    endAt: "2026-12-14T09:25:00+05:30",
+  };
+  const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+    const url = requestUrl(input);
+    if (url.includes("/meeting-types")) {
+      return Promise.resolve(jsonResponse(meetingTypes));
+    }
+    if (url.includes("/places")) {
+      return places();
+    }
+    if (url.includes("/bookings")) {
+      return Promise.resolve(jsonResponse(createdBooking, 201));
+    }
+    return Promise.resolve(
+      jsonResponse(
+        availability([
+          { startAt: "2026-12-14T09:05:00+05:30" },
+          { startAt: "2026-12-14T09:10:00+05:30" },
+        ]),
+      ),
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+async function expectBookingWithoutPlace(fetchMock: ReturnType<typeof stubBookingFlowWithPlaces>) {
+  fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+  expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+  const bookingRequest = fetchMock.mock.calls
+    .map(([input]) => input)
+    .find((input) => requestUrl(input).includes("/bookings")) as ApiRequestMock;
+  const body = JSON.parse(String(bookingRequest.body)) as Record<string, unknown>;
+  expect(body).not.toHaveProperty("place");
+  const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
+  expect(within(confirmation).queryByText("Место встречи")).not.toBeInTheDocument();
+}
+
 async function selectFirstSlot() {
   fireEvent.click(await screen.findByRole("button", { name: /Знакомство.*20 минут/ }));
   fireEvent.click(await screen.findByRole("button", { name: /понедельник, 14 декабря/i }));
@@ -158,7 +208,12 @@ afterEach(() => {
   if (originalGeolocation) {
     Object.defineProperty(navigator, "geolocation", originalGeolocation);
   } else {
-    delete (navigator as { geolocation?: unknown }).geolocation;
+    Reflect.deleteProperty(navigator, "geolocation");
+  }
+  if (originalIsSecureContext) {
+    Object.defineProperty(window, "isSecureContext", originalIsSecureContext);
+  } else {
+    Reflect.deleteProperty(window, "isSecureContext");
   }
 });
 
@@ -1013,5 +1068,303 @@ describe("guest place search step", () => {
 
     const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
     expect(within(confirmation).queryByText("Место встречи")).not.toBeInTheDocument();
+  });
+});
+
+describe("guest place search errors", () => {
+  it("shows a clear message when geolocation permission is denied and retries the search", async () => {
+    let successCallback: PositionCallback | undefined;
+    let errorCallback: PositionErrorCallback | undefined;
+    const getCurrentPosition = vi.fn<GeolocationStub>((success, error) => {
+      successCallback = success;
+      errorCallback = error ?? undefined;
+    });
+    stubGeolocation(getCurrentPosition);
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(errorCallback).toBeTypeOf("function"));
+    errorCallback!({
+      code: 1,
+      message: "User denied geolocation",
+      PERMISSION_DENIED: 1,
+      POSITION_UNAVAILABLE: 2,
+      TIMEOUT: 3,
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Не удалось определить местоположение: разрешите доступ к геолокации в браузере.",
+    );
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    expect(await screen.findByRole("list", { name: "Найденные места" })).toBeVisible();
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("explains when geolocation is unavailable and offers retry and continue without place", async () => {
+    let errorCallback: PositionErrorCallback | undefined;
+    stubGeolocation((_success, error) => {
+      errorCallback = error ?? undefined;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(errorCallback).toBeTypeOf("function"));
+    errorCallback!({
+      code: 2,
+      message: "Position unavailable",
+      PERMISSION_DENIED: 1,
+      POSITION_UNAVAILABLE: 2,
+      TIMEOUT: 3,
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Не удалось определить местоположение: геолокация недоступна. Попробуйте ещё раз.",
+    );
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("explains a geolocation timeout with retry and continue without place", async () => {
+    let errorCallback: PositionErrorCallback | undefined;
+    stubGeolocation((_success, error) => {
+      errorCallback = error ?? undefined;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(errorCallback).toBeTypeOf("function"));
+    errorCallback!({
+      code: 3,
+      message: "Timeout",
+      PERMISSION_DENIED: 1,
+      POSITION_UNAVAILABLE: 2,
+      TIMEOUT: 3,
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Не удалось определить местоположение: истекло время ожидания. Попробуйте ещё раз.",
+    );
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("explains when the browser does not support geolocation and allows continuing without place", async () => {
+    Reflect.deleteProperty(navigator, "geolocation");
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Геолокация недоступна в этом браузере.",
+    );
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("explains an insecure context and allows continuing without place", async () => {
+    const getCurrentPosition = vi.fn<GeolocationStub>();
+    stubGeolocation(getCurrentPosition);
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Геолокация недоступна: страница открыта по незащищённому соединению. Откройте её по HTTPS или продолжите без места.",
+    );
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("shows a Mapbox upstream error with retry and continue without place", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    let placesRequestCount = 0;
+    const fetchMock = stubBookingFlowWithPlaces(() => {
+      placesRequestCount += 1;
+      if (placesRequestCount === 1) {
+        return Promise.resolve(
+          jsonResponse(
+            {
+              code: "PLACES_UPSTREAM_ERROR",
+              message: "Place search is temporarily unavailable.",
+            },
+            502,
+          ),
+        );
+      }
+      return Promise.resolve(jsonResponse(placesResponse));
+    });
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
+    );
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByRole("list", { name: "Найденные места" })).toBeVisible();
+    expect(placesRequestCount).toBe(2);
+    expect(
+      fetchMock.mock.calls.filter(([input]) => requestUrl(input).includes("/places")),
+    ).toHaveLength(2);
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("shows a separate place search unavailable message for 503 with retry and continue", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    let placesRequestCount = 0;
+    const fetchMock = stubBookingFlowWithPlaces(() => {
+      placesRequestCount += 1;
+      if (placesRequestCount === 1) {
+        return Promise.resolve(
+          jsonResponse(
+            { code: "PLACES_UNAVAILABLE", message: "Place search is not configured." },
+            503,
+          ),
+        );
+      }
+      return Promise.resolve(jsonResponse(placesResponse));
+    });
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Подбор мест недоступен: на сервере не настроен Mapbox.",
+    );
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Продолжить без места" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByRole("list", { name: "Найденные места" })).toBeVisible();
+    expect(placesRequestCount).toBe(2);
+    await expectBookingWithoutPlace(fetchMock);
+  });
+
+  it("shows a neutral empty state without a false error and still allows booking without place", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse({ areaName: "Москва", places: [] })),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+
+    expect(await screen.findByText("Рядом не найдено подходящих мест.")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: "Вот какие места могут подойти для видеовстречи в Москва",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Не удалось найти места рядом/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Найденные места" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+    const bookingRequest = fetchMock.mock.calls
+      .map(([input]) => input)
+      .find((input) => requestUrl(input).includes("/bookings")) as ApiRequestMock;
+    const body = JSON.parse(String(bookingRequest.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("place");
+    const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
+    expect(within(confirmation).queryByText("Место встречи")).not.toBeInTheDocument();
+  });
+
+  it("renders partial search results without a false error", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    stubBookingFetch(() => Promise.resolve(jsonResponse({ places: [placesResponse.places[1]] })));
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Городской парк")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Сервис поиска мест/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Не удалось найти места рядом/)).not.toBeInTheDocument();
+  });
+
+  it("continues without place from an error and keeps the step skipped after the slot changes", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(
+        jsonResponse(
+          { code: "PLACES_UNAVAILABLE", message: "Place search is not configured." },
+          503,
+        ),
+      ),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Подбор мест недоступен: на сервере не настроен Mapbox.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Продолжить без места" }));
+    expect(screen.queryByRole("region", { name: "Подбор места встречи" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "09:10" }));
+    expect(screen.queryByRole("region", { name: "Подбор места встречи" })).not.toBeInTheDocument();
+    await expectBookingWithoutPlace(fetchMock);
   });
 });
