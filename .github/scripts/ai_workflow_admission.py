@@ -9,7 +9,7 @@ from github_api import gh_api as _gh_api
 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 WORKFLOW_COMMANDS = {"review": "/ai-review", "qa": "/ai-qa"}
-BUDGET_LIMITS = {"review": 5, "qa": 3}
+BUDGET_LIMITS = {"review": 10, "qa": 10}
 _BUDGET_MARKER = re.compile(
     r"<!-- ai-workflow-budget:(review|qa):used=(\d+) -->"
 )

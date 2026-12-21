@@ -10,7 +10,7 @@
       ]
     }
   },
-  "capabilities": ["core", "tracing"],
+  "capabilities": ["core", "devtools"],
   "network": {
     "allowedOrigins": ["http://127.0.0.1:8080"]
   },
