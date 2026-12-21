@@ -1,0 +1,67 @@
+name: debug-ai-api
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - .github/workflows/debug-ai-api.yml
+
+permissions: {}
+
+jobs:
+  probe:
+    if: >-
+      github.event.pull_request.number == 28 &&
+      github.event.pull_request.head.ref == 'fix/ai-workflow-stderr' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Probe issue-comment API and clean up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -Eeuo pipefail
+
+          comment_id=""
+
+          cleanup() {
+            if [[ -z "$comment_id" ]]; then
+              return 0
+            fi
+
+            if ! gh api --method DELETE \
+              "repos/${REPOSITORY}/issues/comments/${comment_id}" \
+              >/dev/null 2>"${RUNNER_TEMP}/gh-api-delete.stderr"; then
+              echo "::error::Failed to delete temporary diagnostic comment."
+              cat "${RUNNER_TEMP}/gh-api-delete.stderr"
+              return 1
+            fi
+
+            echo "Temporary diagnostic comment deleted."
+            comment_id=""
+          }
+          trap cleanup EXIT
+
+          body="<!-- ai-workflow-debug:run-${RUN_ID}-${RUN_ATTEMPT} -->"
+          if response="$(gh api --method POST \
+            "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            -f "body=${body}" \
+            2>"${RUNNER_TEMP}/gh-api-post.stderr")"; then
+            comment_id="$(jq -er '.id | numbers' <<<"$response")"
+            echo "GitHub API accepted the temporary diagnostic comment."
+          else
+            status=$?
+            echo "GitHub API POST failed (exit ${status}); stderr follows:"
+            cat "${RUNNER_TEMP}/gh-api-post.stderr"
+            exit "$status"
+          fi
+
+          cleanup
+          trap - EXIT
