@@ -15,7 +15,7 @@ NODE_ENV = "development"
 JAVA_TOOL_OPTIONS = "-Dfile.encoding=UTF-8"
 
 [daemons.backend]
-run = 'export SERVER_PORT="$PORT"; if [ -z "${MAPBOX_ACCESS_TOKEN+x}" ] && [ -z "${MAPBOX_BASE_URL:-}" ]; then export MAPBOX_BASE_URL="http://127.0.0.1:$((PORT + 10000))"; export MAPBOX_ACCESS_TOKEN="e2e-test-token"; fi; exec ./gradlew bootRun'
+run = 'export SERVER_PORT="$PORT"; exec ./gradlew bootRun'
 dir = "backend"
 port = { auto = true, base = 8081 }
 ready_http = { url = "http://127.0.0.1:{{ port }}/health", timeout = "2m" }

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+./backend/gradlew -p backend bootJar
 pnpm exec playwright test

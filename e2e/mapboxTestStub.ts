@@ -87,7 +87,7 @@ function resolveStubPort(): number {
     }
     return port;
   }
-  return Number(process.env.BACKEND_PORT ?? 8081) + 10000;
+  return 0;
 }
 
 async function startMapboxStubServer(

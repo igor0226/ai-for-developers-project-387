@@ -119,7 +119,9 @@ docker run --publish 8080:8080 \
 
 ### CI, E2E и деплой
 
-`mise run check`, CI и Playwright E2E не требуют реальных токенов Mapbox и не обращаются к внешнему Mapbox. E2E поднимают локальный HTTP-стаб Mapbox (`e2e/mapboxTestStub.ts`), а backend в локальном окружении и CI Docker получает его адрес через `MAPBOX_BASE_URL` и тестовый `MAPBOX_ACCESS_TOKEN`; позитивный сценарий проходит через настоящий backend-эндпоинт `/api/v1/guest/places`, а геолокация браузера подменяется.
+`mise run check`, CI и Playwright E2E не требуют реальных токенов Mapbox и не обращаются к внешнему Mapbox. Перед запуском Playwright задача `mise run e2e` собирает исполняемый Spring Boot jar. Приложение, запущенное локальными демонами mise или в CI Docker, остаётся без токенов Mapbox, поэтому сценарий недоступности поиска мест проверяет настоящий ответ `503 PLACES_UNAVAILABLE`.
+
+Позитивный сценарий сам поднимает локальный HTTP-стаб Mapbox (`e2e/mapboxTestStub.ts`) и отдельный процесс backend из собранного jar с тестовым `MAPBOX_ACCESS_TOKEN` и `MAPBOX_BASE_URL`, указывающим на стаб. Запросы браузера к `/api/**` в этом сценарии проксируются в запущенный тестом backend, поэтому поиск мест, бронирование и просмотр встреч владельцем проходят через настоящий backend-эндпоинт `/api/v1/guest/places`. Геолокация браузера подменяется, а внешние запросы к Mapbox блокируются.
 
 Для деплоя задайте `MAPBOX_ACCESS_TOKEN` в окружении runtime-сервиса, а `VITE_MAPBOX_ACCESS_TOKEN` — при сборке frontend-артефакта или Docker-образа. Реальные секреты в CI не нужны и в репозитории не хранятся.
 
