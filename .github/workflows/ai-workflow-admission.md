@@ -10,8 +10,7 @@ jobs:
       workflow: review # or qa
     permissions:
       contents: read
-      issues: write
-      pull-requests: read
+      pull-requests: write
 
   run-ai:
     needs: admission
@@ -24,6 +23,8 @@ an explicit `/ai-review` or `/ai-qa` command in a newly created PR conversation
 or review comment. It rejects untrusted or bot actors, non-PR issues, and fork
 PRs. The `workflow` input selects both the command and its independent budget:
 five attempts for `review`, three for `qa`.
+The caller needs `pull-requests: write` so admission can create and update its
+hidden budget comment.
 
 The admission job serializes reads and reservations per workflow kind and PR.
 Do not move reservation into the caller's model job or invoke the model before
