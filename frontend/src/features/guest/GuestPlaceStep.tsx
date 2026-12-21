@@ -23,24 +23,64 @@ function areaHeading(areaName: string | null): string {
   return areaName ? `${base} в ${areaName}` : base;
 }
 
-function requestErrorMessage(error: unknown): string {
+type SearchState = "idle" | "searching" | "ready" | "error";
+
+type SearchError = {
+  message: string;
+  retryable: boolean;
+  retry: "geolocation" | "places";
+};
+
+function requestError(error: unknown): SearchError {
   if (error instanceof PlacesUnavailableError) {
-    return "Подбор мест недоступен: на сервере не настроен Mapbox.";
+    return {
+      message: "Подбор мест недоступен: на сервере не настроен Mapbox.",
+      retryable: true,
+      retry: "places",
+    };
   }
   if (error instanceof PlacesUpstreamError) {
-    return "Сервис поиска мест временно недоступен. Попробуйте ещё раз.";
+    return {
+      message: "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
+      retryable: true,
+      retry: "places",
+    };
   }
-  return "Не удалось найти места рядом. Попробуйте ещё раз.";
+  return {
+    message: "Не удалось найти места рядом. Попробуйте ещё раз.",
+    retryable: true,
+    retry: "places",
+  };
 }
 
-function geolocationErrorMessage(error: GeolocationPositionError): string {
+function geolocationError(error: GeolocationPositionError): SearchError {
   if (error.code === 1) {
-    return "Не удалось определить местоположение: разрешите доступ к геолокации в браузере.";
+    return {
+      message: "Не удалось определить местоположение: разрешите доступ к геолокации в браузере.",
+      retryable: true,
+      retry: "geolocation",
+    };
   }
-  return "Не удалось определить местоположение. Попробуйте ещё раз.";
+  if (error.code === 2) {
+    return {
+      message: "Не удалось определить местоположение: геолокация недоступна. Попробуйте ещё раз.",
+      retryable: true,
+      retry: "geolocation",
+    };
+  }
+  if (error.code === 3) {
+    return {
+      message: "Не удалось определить местоположение: истекло время ожидания. Попробуйте ещё раз.",
+      retryable: true,
+      retry: "geolocation",
+    };
+  }
+  return {
+    message: "Не удалось определить местоположение. Попробуйте ещё раз.",
+    retryable: true,
+    retry: "geolocation",
+  };
 }
-
-type SearchState = "idle" | "searching" | "ready" | "error";
 
 function toPlaceSnapshot(place: GuestPlace): PlaceSnapshot {
   const snapshot: PlaceSnapshot = {
@@ -76,54 +116,100 @@ export function GuestPlaceStep({
     longitude: number;
     latitude: number;
   } | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<SearchError | null>(null);
+  const lastCoordinates = useRef<{ longitude: number; latitude: number } | null>(null);
   const searchId = useRef(0);
 
-  function searchNearbyPlaces() {
-    setErrorMessage(null);
-    setSearchOrigin(null);
-    setSearchState("searching");
+  function requestPlaces(longitude: number, latitude: number, currentSearch: number) {
+    void fetchGuestPlaces(longitude, latitude)
+      .then((result) => {
+        if (currentSearch !== searchId.current) {
+          return;
+        }
+        setAreaName(result.areaName ?? null);
+        setPlaces(result.places);
+        setSearchOrigin({ longitude, latitude });
+        setSearchState("ready");
+      })
+      .catch((error: unknown) => {
+        if (currentSearch !== searchId.current) {
+          return;
+        }
+        setSearchError(requestError(error));
+        setSearchState("error");
+      });
+  }
 
-    if (!navigator.geolocation) {
-      setErrorMessage("Геолокация недоступна в этом браузере.");
+  function searchNearbyPlaces() {
+    setSearchError(null);
+    setPlaces([]);
+    setAreaName(null);
+    setAccuracyMeters(null);
+    setSearchOrigin(null);
+    lastCoordinates.current = null;
+    const currentSearch = ++searchId.current;
+
+    if (window.isSecureContext === false) {
+      setSearchError({
+        message:
+          "Геолокация недоступна: страница открыта по незащищённому соединению. Откройте её по HTTPS или продолжите без места.",
+        retryable: false,
+        retry: "geolocation",
+      });
       setSearchState("error");
       return;
     }
 
-    const currentSearch = ++searchId.current;
+    if (!navigator.geolocation) {
+      setSearchError({
+        message: "Геолокация недоступна в этом браузере.",
+        retryable: false,
+        retry: "geolocation",
+      });
+      setSearchState("error");
+      return;
+    }
+
+    setSearchState("searching");
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const origin = {
+        if (currentSearch !== searchId.current) {
+          return;
+        }
+        lastCoordinates.current = {
           longitude: position.coords.longitude,
           latitude: position.coords.latitude,
         };
         setAccuracyMeters(position.coords.accuracy);
-        void fetchGuestPlaces(origin.longitude, origin.latitude)
-          .then((result) => {
-            if (currentSearch !== searchId.current) {
-              return;
-            }
-            setAreaName(result.areaName ?? null);
-            setPlaces(result.places);
-            setSearchOrigin(origin);
-            setSearchState("ready");
-          })
-          .catch((error: unknown) => {
-            if (currentSearch !== searchId.current) {
-              return;
-            }
-            setErrorMessage(requestErrorMessage(error));
-            setSearchState("error");
-          });
+        requestPlaces(position.coords.longitude, position.coords.latitude, currentSearch);
       },
       (error) => {
         if (currentSearch !== searchId.current) {
           return;
         }
-        setErrorMessage(geolocationErrorMessage(error));
+        setSearchError(geolocationError(error));
         setSearchState("error");
       },
+      { timeout: 10_000 },
     );
+  }
+
+  function retrySearch() {
+    if (!searchError) {
+      return;
+    }
+    setSearchError(null);
+    if (searchError.retry === "places" && lastCoordinates.current) {
+      const currentSearch = ++searchId.current;
+      setSearchState("searching");
+      requestPlaces(
+        lastCoordinates.current.longitude,
+        lastCoordinates.current.latitude,
+        currentSearch,
+      );
+      return;
+    }
+    searchNearbyPlaces();
   }
 
   const isSearching = searchState === "searching";
@@ -174,13 +260,30 @@ export function GuestPlaceStep({
         </output>
       ) : null}
 
-      {searchState === "error" && errorMessage ? (
-        <p
-          className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-          role="alert"
-        >
-          {errorMessage}
-        </p>
+      {searchState === "error" && searchError ? (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4">
+          <p className="text-sm text-red-800" role="alert">
+            {searchError.message}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {searchError.retryable ? (
+              <button
+                className="min-h-10 rounded-lg border border-red-300 bg-white px-4 text-sm font-semibold text-red-900 transition hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                onClick={retrySearch}
+                type="button"
+              >
+                Повторить
+              </button>
+            ) : null}
+            <button
+              className="min-h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              onClick={onSkip}
+              type="button"
+            >
+              Продолжить без места
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {searchState === "ready" ? (
