@@ -101,7 +101,9 @@ jobs:
             exit 1
           fi
           set +e
-          timeout 20m opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash "$(cat "$RUNNER_TEMP/ai-review-prompt.txt")" > "$RUNNER_TEMP/ai-review-raw.json"
+          # Read the prompt on stdin because large PR diffs can exceed the OS argument limit.
+          timeout 20m opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash \
+            < "$RUNNER_TEMP/ai-review-prompt.txt" > "$RUNNER_TEMP/ai-review-raw.json"
           status=$?
           if [ "$status" -ne 0 ]; then
             echo "classification=agent_failed" >> "$GITHUB_OUTPUT"
