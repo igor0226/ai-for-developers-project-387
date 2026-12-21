@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { GuestPlace, PlaceSnapshot } from "@/generated/api/types.gen";
 import { PLACE_TYPE_LABELS } from "../places/PlaceSummary";
+import { GuestPlacesMap } from "./GuestPlacesMap";
 import { fetchGuestPlaces, PlacesUnavailableError, PlacesUpstreamError } from "./guestApi";
 
 const PRIVACY_NOTICE =
@@ -66,11 +67,16 @@ export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPl
   const [areaName, setAreaName] = useState<string | null>(null);
   const [places, setPlaces] = useState<GuestPlace[]>([]);
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
+  const [searchOrigin, setSearchOrigin] = useState<{
+    longitude: number;
+    latitude: number;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const searchId = useRef(0);
 
   function searchNearbyPlaces() {
     setErrorMessage(null);
+    setSearchOrigin(null);
     setSearchState("searching");
 
     if (!navigator.geolocation) {
@@ -82,14 +88,19 @@ export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPl
     const currentSearch = ++searchId.current;
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        const origin = {
+          longitude: position.coords.longitude,
+          latitude: position.coords.latitude,
+        };
         setAccuracyMeters(position.coords.accuracy);
-        void fetchGuestPlaces(position.coords.longitude, position.coords.latitude)
+        void fetchGuestPlaces(origin.longitude, origin.latitude)
           .then((result) => {
             if (currentSearch !== searchId.current) {
               return;
             }
             setAreaName(result.areaName ?? null);
             setPlaces(result.places);
+            setSearchOrigin(origin);
             setSearchState("ready");
           })
           .catch((error: unknown) => {
@@ -168,53 +179,66 @@ export function GuestPlaceStep({ selectedPlace, onSelectedPlaceChange }: GuestPl
               Рядом не найдено подходящих мест.
             </p>
           ) : (
-            <ul aria-label="Найденные места" className="mt-3 grid gap-2">
-              {places.map((place) => {
-                const isSelected = selectedPlace?.id === place.id;
-                return (
-                  <li
-                    className={`rounded-2xl border p-4 transition ${
-                      isSelected
-                        ? "border-primary bg-blue-50 ring-2 ring-primary/15"
-                        : "border-slate-200 bg-slate-50/60"
-                    }`}
-                    key={place.id}
-                  >
-                    <button
-                      aria-pressed={isSelected}
-                      className="w-full text-left"
-                      onClick={() => onSelectedPlaceChange(toPlaceSnapshot(place))}
-                      type="button"
+            <section
+              aria-label="Результаты поиска мест"
+              className="mt-4 flex flex-col gap-4 lg:grid lg:grid-cols-2"
+            >
+              {searchOrigin ? (
+                <GuestPlacesMap
+                  onSelectPlace={(place) => onSelectedPlaceChange(toPlaceSnapshot(place))}
+                  origin={searchOrigin}
+                  places={places}
+                  selectedPlaceId={selectedPlace?.id ?? null}
+                />
+              ) : null}
+              <ul aria-label="Найденные места" className="grid gap-2">
+                {places.map((place) => {
+                  const isSelected = selectedPlace?.id === place.id;
+                  return (
+                    <li
+                      className={`rounded-2xl border p-4 transition ${
+                        isSelected
+                          ? "border-primary bg-blue-50 ring-2 ring-primary/15"
+                          : "border-slate-200 bg-slate-50/60"
+                      }`}
+                      key={place.id}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold">{place.name}</span>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-blue-100">
-                          {PLACE_TYPE_LABELS[place.type]}
-                        </span>
-                      </div>
-                      {place.address ? (
-                        <p className="mt-1 text-sm text-muted-foreground">{place.address}</p>
-                      ) : null}
-                      <p className="mt-1 text-sm font-medium tabular-nums text-slate-700">
-                        {formatDistance(place.distanceMeters)}
-                      </p>
-                      {isSelected ? (
-                        <p className="mt-2 text-xs font-semibold text-primary">Выбрано</p>
-                      ) : null}
-                    </button>
-                    {isSelected ? (
                       <button
-                        className="mt-3 min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 transition hover:border-primary hover:text-primary"
-                        onClick={() => onSelectedPlaceChange(null)}
+                        aria-pressed={isSelected}
+                        className="w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        onClick={() => onSelectedPlaceChange(toPlaceSnapshot(place))}
                         type="button"
                       >
-                        Снять выбор
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">{place.name}</span>
+                          <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-blue-100">
+                            {PLACE_TYPE_LABELS[place.type]}
+                          </span>
+                        </div>
+                        {place.address ? (
+                          <p className="mt-1 text-sm text-muted-foreground">{place.address}</p>
+                        ) : null}
+                        <p className="mt-1 text-sm font-medium tabular-nums text-slate-700">
+                          {formatDistance(place.distanceMeters)}
+                        </p>
+                        {isSelected ? (
+                          <p className="mt-2 text-xs font-semibold text-primary">Выбрано</p>
+                        ) : null}
                       </button>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                      {isSelected ? (
+                        <button
+                          className="mt-3 min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 transition hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                          onClick={() => onSelectedPlaceChange(null)}
+                          type="button"
+                        >
+                          Снять выбор
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
         </div>
       ) : null}

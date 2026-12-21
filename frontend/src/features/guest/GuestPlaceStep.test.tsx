@@ -3,6 +3,145 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import { ApiRequestMock } from "../../test/apiRequestMock";
 
+const mapboxMock = vi.hoisted(() => {
+  type Coordinates = [number, number];
+  type RecordedSource = { type?: string; data?: unknown };
+  type RecordedLayer = { id: string; type: string; source?: string };
+
+  class MockMap {
+    options: Record<string, unknown>;
+    container: HTMLElement | null;
+    sources = new Map<string, RecordedSource>();
+    layers = new Map<string, RecordedLayer>();
+    centers: Coordinates[] = [];
+    markers: MockMarker[] = [];
+    removed = false;
+    private listeners = new Map<string, Array<() => void>>();
+
+    constructor(options: Record<string, unknown>) {
+      if (state.failConstructor) {
+        throw new Error("WebGL is not available");
+      }
+      this.options = options;
+      this.container = options.container instanceof HTMLElement ? options.container : null;
+      state.instances.push(this);
+    }
+
+    on(event: string, listener: () => void) {
+      const existing = this.listeners.get(event) ?? [];
+      existing.push(listener);
+      this.listeners.set(event, existing);
+      if (event === "load") {
+        listener();
+      }
+      return this;
+    }
+
+    triggerError() {
+      for (const listener of this.listeners.get("error") ?? []) {
+        listener();
+      }
+    }
+
+    addSource(id: string, source: RecordedSource) {
+      this.sources.set(id, source);
+      return this;
+    }
+
+    addLayer(layer: RecordedLayer) {
+      this.layers.set(layer.id, layer);
+      return this;
+    }
+
+    setCenter(center: Coordinates) {
+      this.centers.push(center);
+      return this;
+    }
+
+    remove() {
+      this.removed = true;
+      for (const marker of this.markers) {
+        marker.remove();
+      }
+      return this;
+    }
+  }
+
+  class MockMarker {
+    element: HTMLElement;
+    lngLat: Coordinates | null = null;
+    map: MockMap | null = null;
+    removed = false;
+
+    constructor(options: { element?: HTMLElement } = {}) {
+      this.element = options.element ?? document.createElement("div");
+    }
+
+    setLngLat(lngLat: Coordinates) {
+      this.lngLat = lngLat;
+      return this;
+    }
+
+    addTo(map: MockMap) {
+      this.map = map;
+      map.markers.push(this);
+      if (map.container) {
+        map.container.appendChild(this.element);
+      }
+      state.markers.push(this);
+      return this;
+    }
+
+    remove() {
+      this.removed = true;
+      this.element.remove();
+      return this;
+    }
+  }
+
+  const state = {
+    supported: true,
+    failConstructor: false,
+    instances: [] as MockMap[],
+    markers: [] as MockMarker[],
+  };
+
+  return {
+    state,
+    reset() {
+      state.supported = true;
+      state.failConstructor = false;
+      state.instances.length = 0;
+      state.markers.length = 0;
+    },
+    defaultExport: {
+      Map: MockMap,
+      Marker: MockMarker,
+      supported: () => state.supported,
+    },
+  };
+});
+
+vi.mock("mapbox-gl", () => ({ default: mapboxMock.defaultExport }));
+
+function distanceMeters(
+  latitudeA: number,
+  longitudeA: number,
+  latitudeB: number,
+  longitudeB: number,
+): number {
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusMeters = 6371000;
+  const latitudeDelta = toRadians(latitudeB - latitudeA);
+  const longitudeDelta = toRadians(longitudeB - longitudeA);
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(toRadians(latitudeA)) *
+      Math.cos(toRadians(latitudeB)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return 2 * earthRadiusMeters * Math.asin(Math.sqrt(haversine));
+}
+
 const meetingTypes = [
   {
     id: "intro",
@@ -140,6 +279,8 @@ function resolveGeolocation(
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  mapboxMock.reset();
   if (originalGeolocation) {
     Object.defineProperty(navigator, "geolocation", originalGeolocation);
   } else {
@@ -429,5 +570,256 @@ describe("guest place search step", () => {
 
     const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
     expect(within(confirmation).queryByText("Место встречи")).not.toBeInTheDocument();
+  });
+  async function searchNearbyPlaces({
+    token = "pk.test-token",
+    places,
+  }: {
+    token?: string | null;
+    places?: (url: string) => Promise<Response>;
+  } = {}) {
+    if (token === null) {
+      vi.stubEnv("VITE_MAPBOX_ACCESS_TOKEN", undefined);
+    } else {
+      vi.stubEnv("VITE_MAPBOX_ACCESS_TOKEN", token);
+    }
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    const fetchMock = stubBookingFetch(places);
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    return fetchMock;
+  }
+
+  async function waitForMapInstance() {
+    await waitFor(() => expect(mapboxMock.state.instances).toHaveLength(1));
+    return mapboxMock.state.instances[0];
+  }
+
+  function expectKeyboardAccessiblePlaceList() {
+    const list = screen.getByRole("list", { name: "Найденные места" });
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button.tagName).toBe("BUTTON");
+      expect(button).toHaveAttribute("type", "button");
+      expect(button).not.toBeDisabled();
+    }
+    return { list, buttons };
+  }
+
+  it("initializes the map with markers for found places and a 2 km area around the guest", async () => {
+    await searchNearbyPlaces();
+    await screen.findByRole("list", { name: "Найденные места" });
+    const map = await waitForMapInstance();
+
+    expect(map.options.accessToken).toBe("pk.test-token");
+    expect(map.options.center).toEqual([37.6, 55.75]);
+    expect(map.container).toBeInstanceOf(HTMLElement);
+
+    const mapRegion = screen.getByRole("region", { name: "Карта мест рядом" });
+    expect(within(mapRegion).getByText("Область поиска: 2 км вокруг вас")).toBeVisible();
+    expect(
+      within(mapRegion).getByRole("button", { name: "Выбрать место: Кофейня у парка" }),
+    ).toBeVisible();
+    expect(
+      within(mapRegion).getByRole("button", { name: "Выбрать место: Городской парк" }),
+    ).toBeVisible();
+    expect(map.markers.map((marker) => marker.lngLat)).toEqual([
+      [37.6, 55.75],
+      [37.61, 55.76],
+    ]);
+
+    const areaSourceEntry = [...map.sources.entries()].find(([id]) => id.includes("area"));
+    expect(areaSourceEntry).toBeDefined();
+    const [sourceId, source] = areaSourceEntry!;
+    expect(source.type).toBe("geojson");
+    const feature = source.data as {
+      geometry: { type: string; coordinates: number[][][] };
+    };
+    expect(feature.geometry.type).toBe("Polygon");
+    const ring = feature.geometry.coordinates[0];
+    expect(ring.length).toBeGreaterThan(8);
+    expect(ring[0]).toEqual(ring[ring.length - 1]);
+    for (const [longitude, latitude] of ring) {
+      const distance = distanceMeters(55.75, 37.6, latitude, longitude);
+      expect(distance).toBeGreaterThan(1990);
+      expect(distance).toBeLessThan(2010);
+    }
+    expect([...map.layers.values()].some((layer) => layer.source === sourceId)).toBe(true);
+  });
+
+  it("keeps list and map selection in sync for select, replace, marker click, and clear", async () => {
+    await searchNearbyPlaces();
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    const map = await waitForMapInstance();
+    const mapRegion = screen.getByRole("region", { name: "Карта мест рядом" });
+    const cafe = within(list).getByRole("button", { name: /Кофейня у парка/ });
+    const park = within(list).getByRole("button", { name: /Городской парк/ });
+    const cafeMarker = within(mapRegion).getByRole("button", {
+      name: "Выбрать место: Кофейня у парка",
+    });
+    const parkMarker = within(mapRegion).getByRole("button", {
+      name: "Выбрать место: Городской парк",
+    });
+
+    expect(cafeMarker).toHaveAttribute("aria-pressed", "false");
+    expect(parkMarker).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(cafe);
+    expect(cafe).toHaveAttribute("aria-pressed", "true");
+    expect(cafeMarker).toHaveAttribute("aria-pressed", "true");
+    expect(cafeMarker).toHaveAttribute("data-selected", "true");
+    expect(parkMarker).toHaveAttribute("aria-pressed", "false");
+    expect(map.centers.at(-1)).toEqual([37.6, 55.75]);
+
+    fireEvent.click(park);
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(park).toHaveAttribute("aria-pressed", "true");
+    expect(cafeMarker).toHaveAttribute("aria-pressed", "false");
+    expect(parkMarker).toHaveAttribute("aria-pressed", "true");
+    expect(map.centers.at(-1)).toEqual([37.61, 55.76]);
+
+    fireEvent.click(cafeMarker);
+    expect(cafe).toHaveAttribute("aria-pressed", "true");
+    expect(park).toHaveAttribute("aria-pressed", "false");
+    expect(cafeMarker).toHaveAttribute("aria-pressed", "true");
+    expect(parkMarker).toHaveAttribute("aria-pressed", "false");
+    expect(map.centers.at(-1)).toEqual([37.6, 55.75]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Снять выбор" }));
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(park).toHaveAttribute("aria-pressed", "false");
+    expect(cafeMarker).toHaveAttribute("aria-pressed", "false");
+    expect(parkMarker).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("list", { name: "Найденные места" })).toBeVisible();
+  });
+
+  it("stacks the map and list vertically for the mobile layout", async () => {
+    await searchNearbyPlaces();
+    await screen.findByRole("list", { name: "Найденные места" });
+    await waitForMapInstance();
+
+    const results = screen.getByRole("region", { name: "Результаты поиска мест" });
+    expect(results).toHaveClass("flex", "flex-col");
+    const mapRegion = within(results).getByRole("region", { name: "Карта мест рядом" });
+    const list = within(results).getByRole("list", { name: "Найденные места" });
+    expect(mapRegion.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not initialize the map without a public token while search and list still work", async () => {
+    await searchNearbyPlaces({ token: null });
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    expect(mapboxMock.state.instances).toHaveLength(0);
+
+    const mapRegion = screen.getByRole("region", { name: "Карта мест рядом" });
+    expect(
+      within(mapRegion).getByText(
+        "Карта недоступна: не задан публичный токен Mapbox. Поиск мест и список работают.",
+      ),
+    ).toBeVisible();
+
+    const { buttons } = expectKeyboardAccessiblePlaceList();
+    const cafe = buttons.find((button) => button.textContent?.includes("Кофейня у парка"));
+    expect(cafe).toBeDefined();
+    cafe!.focus();
+    expect(cafe).toHaveFocus();
+    fireEvent.click(cafe!);
+    expect(cafe).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Снять выбор" }));
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(list).toBeVisible();
+  });
+
+  it("replaces the map with a message when WebGL is unavailable and keeps the list keyboard-accessible", async () => {
+    mapboxMock.state.supported = false;
+    await searchNearbyPlaces();
+    await screen.findByRole("list", { name: "Найденные места" });
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Карта мест рядом" })).toHaveTextContent(
+        "Не удалось показать карту. Список мест остаётся доступным.",
+      ),
+    );
+    expect(mapboxMock.state.instances).toHaveLength(0);
+
+    const { buttons } = expectKeyboardAccessiblePlaceList();
+    const park = buttons.find((button) => button.textContent?.includes("Городской парк"));
+    expect(park).toBeDefined();
+    park!.focus();
+    expect(park).toHaveFocus();
+    fireEvent.click(park!);
+    expect(park).toHaveAttribute("aria-pressed", "true");
+    const clearButton = screen.getByRole("button", { name: "Снять выбор" });
+    clearButton.focus();
+    expect(clearButton).toHaveFocus();
+    fireEvent.click(clearButton);
+    expect(park).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("replaces the map with a message when Mapbox GL JS fails and keeps list selection working", async () => {
+    mapboxMock.state.failConstructor = true;
+    await searchNearbyPlaces();
+    await screen.findByRole("list", { name: "Найденные места" });
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Карта мест рядом" })).toHaveTextContent(
+        "Не удалось показать карту. Список мест остаётся доступным.",
+      ),
+    );
+    expect(mapboxMock.state.instances).toHaveLength(0);
+    const list = screen.getByRole("list", { name: "Найденные места" });
+    const cafe = within(list).getByRole("button", { name: /Кофейня у парка/ });
+    fireEvent.click(cafe);
+    expect(cafe).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Снять выбор" }));
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("replaces the map with a message when the initialized map emits an error", async () => {
+    await searchNearbyPlaces();
+    await screen.findByRole("list", { name: "Найденные места" });
+    const map = await waitForMapInstance();
+
+    map.triggerError();
+
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Карта мест рядом" })).toHaveTextContent(
+        "Не удалось показать карту. Список мест остаётся доступным.",
+      ),
+    );
+    expect(map.removed).toBe(true);
+    const list = screen.getByRole("list", { name: "Найденные места" });
+    fireEvent.click(within(list).getByRole("button", { name: /Городской парк/ }));
+    expect(within(list).getByRole("button", { name: /Городской парк/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("does not show a map when the search returns no places", async () => {
+    await searchNearbyPlaces({
+      places: () => Promise.resolve(jsonResponse({ areaName: "Москва", places: [] })),
+    });
+    expect(await screen.findByText("Рядом не найдено подходящих мест.")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Карта мест рядом" })).not.toBeInTheDocument();
+    expect(mapboxMock.state.instances).toHaveLength(0);
+  });
+
+  it("does not show a map when the place search fails", async () => {
+    await searchNearbyPlaces({
+      places: () =>
+        Promise.resolve(
+          jsonResponse({ code: "PLACES_UPSTREAM_ERROR", message: "Mapbox request failed" }, 502),
+        ),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
+    );
+    expect(screen.queryByRole("region", { name: "Карта мест рядом" })).not.toBeInTheDocument();
+    expect(mapboxMock.state.instances).toHaveLength(0);
   });
 });
