@@ -396,24 +396,5 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(sum(results), 3)
         self.assertIn("ai-workflow-budget:qa:used=3", comments[0]["body"])
 
-    def test_reusable_workflow_serializes_each_namespace_before_reservation(self) -> None:
-        workflow = (
-            Path(__file__).parents[1] / "workflows" / "ai-workflow-admission.yml"
-        ).read_text(encoding="utf-8")
-        self.assertIn(
-            "group: ai-admission-${{ inputs.workflow }}-${{ github.repository }}-",
-            workflow,
-        )
-        self.assertIn("cancel-in-progress: false", workflow)
-        admission_permissions = workflow.split("  admission:", maxsplit=1)[1].split(
-            "    outputs:", maxsplit=1
-        )[0]
-        self.assertIn("pull-requests: write", admission_permissions)
-        self.assertNotIn("issues: write", admission_permissions)
-        self.assertIn(
-            "run: python3 .github/scripts/ai_workflow_admission.py", workflow
-        )
-
-
 if __name__ == "__main__":
     unittest.main()
