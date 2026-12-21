@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
+For a ticket delegated by [`/implement-spec`](../implement-spec/SKILL.md), follow its implementer handoff instructions and return the ticket commit to the coordinator. The steps below are for standalone implementation.
+
 If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. If the reference is ambiguous, ask.
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.

@@ -10,9 +10,9 @@
 
 ## Verify changes
 
-- Before finishing any code or configuration change, run `mise run check`; it is the same full gate used by CI.
-- If a change affects production compilation or bundling, also run `mise run build`.
-- Use the focused test commands above while iterating, but still run the full check before finishing. For documentation-only changes, run `git diff --check`.
+- For work on a single branch, run `mise run check` before handing off code or configuration changes. For parallel ticket work, follow the repository's [`implement-spec` skill](.agents/skills/implement-spec/SKILL.md). The integration coordinator runs the full gate on the combined changes.
+- If a change affects production compilation or bundling, include `mise run build` in final verification.
+- Use the focused test commands above while iterating. For documentation-only changes, run `git diff --check`.
 - Use Conventional Commit messages in the form `type: description` or `type(scope): description`, with types such as `feat`, `fix`, and `chore`. For implementation commits, include the issue reference for the ticket being closed, e.g. `feat: запись на свободный слот (#12)`.
 
 ## Stack and structure
