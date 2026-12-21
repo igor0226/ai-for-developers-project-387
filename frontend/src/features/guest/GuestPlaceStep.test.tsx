@@ -1463,6 +1463,138 @@ describe("guest place search step", () => {
   });
 });
 
+describe("guest place draft resets and stale callbacks", () => {
+  it("clears the selected place when a new search starts and submits no stale place after failure", async () => {
+    const successCallbacks: PositionCallback[] = [];
+    stubGeolocation((success) => {
+      successCallbacks.push(success);
+    });
+    let placesRequestCount = 0;
+    const createdBooking = {
+      bookingId: "booking-new-search-failure",
+      meetingTypeSnapshot: {
+        id: "intro",
+        title: "Знакомство",
+        description: "Короткий разговор",
+        duration: 20,
+      },
+      guestProfileId: "guest-profile",
+      startAt: "2026-12-14T09:05:00+05:30",
+      endAt: "2026-12-14T09:25:00+05:30",
+    };
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/places")) {
+        placesRequestCount += 1;
+        if (placesRequestCount === 1) {
+          return Promise.resolve(jsonResponse(placesResponse));
+        }
+        return Promise.resolve(
+          jsonResponse({ code: "PLACES_UPSTREAM_ERROR", message: "Place search failed." }, 502),
+        );
+      }
+      if (url.includes("/bookings")) {
+        return Promise.resolve(jsonResponse(createdBooking, 201));
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallbacks).toHaveLength(1));
+    resolveGeolocation(successCallbacks[0], 37.6, 55.75, 50);
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    fireEvent.click(within(list).getByRole("button", { name: /Кофейня у парка/ }));
+    expect(within(list).getByRole("button", { name: /Кофейня у парка/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    expect(screen.queryByRole("list", { name: "Найденные места" })).not.toBeInTheDocument();
+    await waitFor(() => expect(successCallbacks).toHaveLength(2));
+    resolveGeolocation(successCallbacks[1], 37.6, 55.75, 50);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
+    );
+    expect(screen.getByRole("region", { name: "Подбор места встречи" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+    const bookingRequest = fetchMock.mock.calls
+      .map(([input]) => input)
+      .find((input) => requestUrl(input).includes("/bookings")) as ApiRequestMock;
+    const body = JSON.parse(String(bookingRequest.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("place");
+  });
+
+  it("ignores a stale geolocation callback after the draft is reset by a slot change", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() =>
+      Promise.resolve(jsonResponse(placesResponse)),
+    );
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+
+    fireEvent.click(screen.getByRole("button", { name: "09:10" }));
+    expect(screen.getByRole("button", { name: "Найти места рядом" })).toBeVisible();
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(
+      fetchMock.mock.calls.filter(([input]) => requestUrl(input).includes("/places")),
+    ).toHaveLength(0);
+    expect(screen.queryByRole("list", { name: "Найденные места" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Найти места рядом" })).toBeEnabled();
+  });
+
+  it("aborts a pending place search when the draft resets and ignores its late response", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    let resolvePlaces!: (response: Response) => void;
+    const pendingPlaces = new Promise<Response>((resolve) => {
+      resolvePlaces = resolve;
+    });
+    const fetchMock = stubBookingFlowWithPlaces(() => pendingPlaces);
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => requestUrl(input).includes("/places"))).toBe(
+        true,
+      ),
+    );
+    const placesRequest = fetchMock.mock.calls
+      .map(([input]) => input)
+      .find((input) => requestUrl(input).includes("/places")) as ApiRequestMock;
+    expect(placesRequest.signal?.aborted).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "09:10" }));
+    expect(placesRequest.signal?.aborted).toBe(true);
+    resolvePlaces(jsonResponse(placesResponse));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByRole("list", { name: "Найденные места" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Найти места рядом" })).toBeEnabled();
+  });
+});
+
 describe("guest place search errors", () => {
   it("shows a clear message when geolocation permission is denied and retries the search", async () => {
     let successCallback: PositionCallback | undefined;

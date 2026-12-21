@@ -74,10 +74,12 @@ function apiErrorCode(error: unknown): string | undefined {
 export async function fetchGuestPlaces(
   longitude: number,
   latitude: number,
+  signal?: AbortSignal,
 ): Promise<GuestPlacesResponse> {
   const result = await getGuestPlaces({
     client: apiClient,
     query: { longitude, latitude },
+    signal,
   });
   if (result.error) {
     const code = apiErrorCode(result.error);

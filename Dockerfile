@@ -40,8 +40,6 @@ RUN apt-get update \
 WORKDIR /app
 
 ENV PORT=8080
-# Optional runtime Mapbox token; pass with `docker run -e MAPBOX_ACCESS_TOKEN=...`.
-ENV MAPBOX_ACCESS_TOKEN=""
 
 COPY --from=backend-build --chown=app:app /workspace/app.jar ./app.jar
 COPY --from=frontend-build --chown=app:app /workspace/frontend/dist/ /usr/share/nginx/html/

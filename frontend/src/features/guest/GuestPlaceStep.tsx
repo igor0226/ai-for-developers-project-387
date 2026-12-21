@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GuestPlace, PlaceSnapshot } from "@/generated/api/types.gen";
 import { PLACE_TYPE_LABELS } from "../places/PlaceSummary";
 import { GuestPlacesMap } from "./GuestPlacesMap";
@@ -31,55 +31,39 @@ type SearchError = {
   retry: "geolocation" | "places";
 };
 
+function createSearchError(
+  retry: SearchError["retry"],
+  message: string,
+  retryable = true,
+): SearchError {
+  return { message, retryable, retry };
+}
+
+const GEOLOCATION_ERROR_MESSAGES: Record<number, string> = {
+  1: "Не удалось определить местоположение: разрешите доступ к геолокации в браузере.",
+  2: "Не удалось определить местоположение: геолокация недоступна. Попробуйте ещё раз.",
+  3: "Не удалось определить местоположение: истекло время ожидания. Попробуйте ещё раз.",
+};
+
 function requestError(error: unknown): SearchError {
   if (error instanceof PlacesUnavailableError) {
-    return {
-      message: "Подбор мест недоступен: на сервере не настроен Mapbox.",
-      retryable: true,
-      retry: "places",
-    };
+    return createSearchError("places", "Подбор мест недоступен: на сервере не настроен Mapbox.");
   }
   if (error instanceof PlacesUpstreamError) {
-    return {
-      message: "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
-      retryable: true,
-      retry: "places",
-    };
+    return createSearchError(
+      "places",
+      "Сервис поиска мест временно недоступен. Попробуйте ещё раз.",
+    );
   }
-  return {
-    message: "Не удалось найти места рядом. Попробуйте ещё раз.",
-    retryable: true,
-    retry: "places",
-  };
+  return createSearchError("places", "Не удалось найти места рядом. Попробуйте ещё раз.");
 }
 
 function geolocationError(error: GeolocationPositionError): SearchError {
-  if (error.code === 1) {
-    return {
-      message: "Не удалось определить местоположение: разрешите доступ к геолокации в браузере.",
-      retryable: true,
-      retry: "geolocation",
-    };
-  }
-  if (error.code === 2) {
-    return {
-      message: "Не удалось определить местоположение: геолокация недоступна. Попробуйте ещё раз.",
-      retryable: true,
-      retry: "geolocation",
-    };
-  }
-  if (error.code === 3) {
-    return {
-      message: "Не удалось определить местоположение: истекло время ожидания. Попробуйте ещё раз.",
-      retryable: true,
-      retry: "geolocation",
-    };
-  }
-  return {
-    message: "Не удалось определить местоположение. Попробуйте ещё раз.",
-    retryable: true,
-    retry: "geolocation",
-  };
+  return createSearchError(
+    "geolocation",
+    GEOLOCATION_ERROR_MESSAGES[error.code] ??
+      "Не удалось определить местоположение. Попробуйте ещё раз.",
+  );
 }
 
 function toPlaceSnapshot(place: GuestPlace): PlaceSnapshot {
@@ -119,12 +103,35 @@ export function GuestPlaceStep({
   const [searchError, setSearchError] = useState<SearchError | null>(null);
   const lastCoordinates = useRef<{ longitude: number; latitude: number } | null>(null);
   const searchId = useRef(0);
+  const mounted = useRef(true);
+  const abortController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      searchId.current += 1;
+      abortController.current?.abort();
+      abortController.current = null;
+      lastCoordinates.current = null;
+    };
+  }, []);
+
+  function isCurrentSearch(currentSearch: number) {
+    return mounted.current && currentSearch === searchId.current;
+  }
 
   function requestPlaces(longitude: number, latitude: number, currentSearch: number) {
-    void fetchGuestPlaces(longitude, latitude)
+    abortController.current?.abort();
+    const controller = new AbortController();
+    abortController.current = controller;
+    void fetchGuestPlaces(longitude, latitude, controller.signal)
       .then((result) => {
-        if (currentSearch !== searchId.current) {
+        if (!isCurrentSearch(currentSearch) || controller.signal.aborted) {
           return;
+        }
+        if (abortController.current === controller) {
+          abortController.current = null;
         }
         setAreaName(result.areaName ?? null);
         setPlaces(result.places);
@@ -132,8 +139,11 @@ export function GuestPlaceStep({
         setSearchState("ready");
       })
       .catch((error: unknown) => {
-        if (currentSearch !== searchId.current) {
+        if (!isCurrentSearch(currentSearch) || controller.signal.aborted) {
           return;
+        }
+        if (abortController.current === controller) {
+          abortController.current = null;
         }
         setSearchError(requestError(error));
         setSearchState("error");
@@ -141,6 +151,9 @@ export function GuestPlaceStep({
   }
 
   function searchNearbyPlaces() {
+    onSelectedPlaceChange(null);
+    abortController.current?.abort();
+    abortController.current = null;
     setSearchError(null);
     setPlaces([]);
     setAreaName(null);
@@ -150,22 +163,21 @@ export function GuestPlaceStep({
     const currentSearch = ++searchId.current;
 
     if (window.isSecureContext === false) {
-      setSearchError({
-        message:
+      setSearchError(
+        createSearchError(
+          "geolocation",
           "Геолокация недоступна: страница открыта по незащищённому соединению. Откройте её по HTTPS или продолжите без места.",
-        retryable: false,
-        retry: "geolocation",
-      });
+          false,
+        ),
+      );
       setSearchState("error");
       return;
     }
 
     if (!navigator.geolocation) {
-      setSearchError({
-        message: "Геолокация недоступна в этом браузере.",
-        retryable: false,
-        retry: "geolocation",
-      });
+      setSearchError(
+        createSearchError("geolocation", "Геолокация недоступна в этом браузере.", false),
+      );
       setSearchState("error");
       return;
     }
@@ -173,7 +185,7 @@ export function GuestPlaceStep({
     setSearchState("searching");
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        if (currentSearch !== searchId.current) {
+        if (!isCurrentSearch(currentSearch)) {
           return;
         }
         lastCoordinates.current = {
@@ -184,7 +196,7 @@ export function GuestPlaceStep({
         requestPlaces(position.coords.longitude, position.coords.latitude, currentSearch);
       },
       (error) => {
-        if (currentSearch !== searchId.current) {
+        if (!isCurrentSearch(currentSearch)) {
           return;
         }
         setSearchError(geolocationError(error));
@@ -198,6 +210,9 @@ export function GuestPlaceStep({
     if (!searchError) {
       return;
     }
+    onSelectedPlaceChange(null);
+    abortController.current?.abort();
+    abortController.current = null;
     setSearchError(null);
     if (searchError.retry === "places" && lastCoordinates.current) {
       const currentSearch = ++searchId.current;

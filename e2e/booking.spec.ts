@@ -126,7 +126,7 @@ test.describe("booking through the real application and API", () => {
     await expect(booking.getByText("Место встречи")).toHaveCount(0);
   });
 
-  test("without Mapbox tokens, the guest can skip the optional place step and book without a place", async ({
+  test("the guest can skip the optional place step and book without a place", async ({
     page,
   }) => {
     const meetingType = uniqueMeetingType();
@@ -203,7 +203,12 @@ test.describe("booking through the real application and API", () => {
       });
 
       const placeStep = page.getByRole("region", { name: "Подбор места встречи" });
+      const placesResponse = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/v1/guest/places" && response.status() === 200;
+      });
       await placeStep.getByRole("button", { name: "Найти места рядом" }).click();
+      expect((await placesResponse).ok()).toBeTruthy();
       await expect(
         placeStep.getByRole("heading", {
           name: "Вот какие места могут подойти для видеовстречи в Москва",
@@ -242,6 +247,7 @@ test.describe("booking through the real application and API", () => {
       await expect(booking.getByText("ул. Тестовая, 1")).toBeVisible();
       await expect(booking.getByRole("button")).toHaveCount(0);
       await expect(booking.getByRole("application")).toHaveCount(0);
+      await placesStub.uninstall();
     });
   });
 

@@ -75,6 +75,7 @@ mise run check
 | Переменная | Где используется | Когда читается |
 | --- | --- | --- |
 | `MAPBOX_ACCESS_TOKEN` | backend: Search Box API и reverse-geocoding | в runtime |
+| `MAPBOX_BASE_URL` | backend: необязательный базовый URL Mapbox API (по умолчанию `https://api.mapbox.com`); в тестах и E2E указывает на локальный стаб | в runtime |
 | `VITE_MAPBOX_ACCESS_TOKEN` | frontend: публичный токен Mapbox GL JS | при сборке Vite |
 
 ### Локальный запуск
@@ -106,7 +107,7 @@ docker build \
   --tag calendar-booking .
 ```
 
-Runtime получает серверный токен через переменную окружения `MAPBOX_ACCESS_TOKEN`:
+Runtime получает серверный токен через переменную окружения `MAPBOX_ACCESS_TOKEN`. Для тестовых сценариев базовый URL Mapbox API можно переопределить через `MAPBOX_BASE_URL`:
 
 ```bash
 docker run --publish 8080:8080 \
@@ -114,11 +115,11 @@ docker run --publish 8080:8080 \
   calendar-booking
 ```
 
-Без аргумента сборки и `-e` контейнер запускается без токенов: запись и бронирование работают, поиск мест возвращает недоступность, а карта не инициализируется.
+Без аргумента сборки и `-e` контейнер запускается без токенов: бронирование работает, поиск мест возвращает недоступность, а карта не инициализируется.
 
 ### CI, E2E и деплой
 
-`mise run check`, CI и Playwright E2E не требуют реальных токенов Mapbox и не обращаются к внешнему Mapbox. E2E используют тестовый управляемый стаб (`e2e/mapboxTestStub.ts`) для выдачи мест и подменённую геолокацию браузера.
+`mise run check`, CI и Playwright E2E не требуют реальных токенов Mapbox и не обращаются к внешнему Mapbox. E2E поднимают локальный HTTP-стаб Mapbox (`e2e/mapboxTestStub.ts`), а backend в локальном окружении и CI Docker получает его адрес через `MAPBOX_BASE_URL` и тестовый `MAPBOX_ACCESS_TOKEN`; позитивный сценарий проходит через настоящий backend-эндпоинт `/api/v1/guest/places`, а геолокация браузера подменяется.
 
 Для деплоя задайте `MAPBOX_ACCESS_TOKEN` в окружении runtime-сервиса, а `VITE_MAPBOX_ACCESS_TOKEN` — при сборке frontend-артефакта или Docker-образа. Реальные секреты в CI не нужны и в репозитории не хранятся.
 

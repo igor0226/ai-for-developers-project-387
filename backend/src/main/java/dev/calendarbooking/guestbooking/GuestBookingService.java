@@ -5,14 +5,15 @@ import dev.calendarbooking.availability.GuestAvailabilityService;
 import dev.calendarbooking.availability.OwnerAvailabilityService;
 import dev.calendarbooking.booking.Booking;
 import dev.calendarbooking.booking.Booking.MeetingTypeSnapshot;
-import dev.calendarbooking.booking.Booking.PlaceSnapshot;
 import dev.calendarbooking.booking.BookingIntervalProvider;
 import dev.calendarbooking.booking.CreateBookingRequest;
 import dev.calendarbooking.meetingtype.MeetingType;
 import dev.calendarbooking.meetingtype.MeetingTypeId;
 import dev.calendarbooking.meetingtype.MeetingTypeNotFoundException;
 import dev.calendarbooking.meetingtype.MeetingTypeService;
-import dev.calendarbooking.places.PlaceType;
+import dev.calendarbooking.places.InvalidPlaceSnapshotException;
+import dev.calendarbooking.places.PlaceSnapshot;
+import dev.calendarbooking.places.PlaceSnapshotParser;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -26,7 +27,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 
 @Service
 public class GuestBookingService {
@@ -37,10 +37,6 @@ public class GuestBookingService {
                             + "(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$");
     private static final DateTimeFormatter LOCAL_TIMESTAMP =
             DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss");
-    private static final int PLACE_ID_MAX_LENGTH = 256;
-    private static final int PLACE_NAME_MAX_LENGTH = 200;
-    private static final int PLACE_ADDRESS_MAX_LENGTH = 500;
-    private static final String PLACE_SOURCE = "mapbox";
 
     private final GuestAvailabilityService guestAvailabilityService;
     private final OwnerAvailabilityService ownerAvailabilityService;
@@ -72,7 +68,12 @@ public class GuestBookingService {
             throw new BookingValidationException("A valid meetingTypeId is required.");
         }
 
-        PlaceSnapshot placeSnapshot = parsePlace(request.place());
+        PlaceSnapshot placeSnapshot;
+        try {
+            placeSnapshot = PlaceSnapshotParser.parse(request.place());
+        } catch (InvalidPlaceSnapshotException exception) {
+            throw new BookingValidationException(exception.getMessage());
+        }
         ParsedStart parsedStart = parseStartAt(request.startAt());
         String ownerOffset = ownerAvailabilityService.getAvailability().utcOffset();
         if (!parsedStart.offset().equals(ownerOffset)) {
@@ -129,82 +130,6 @@ public class GuestBookingService {
                     .sorted(Comparator.comparing(booking -> toInstant(booking.startAt())))
                     .toList();
         }
-    }
-
-    private static PlaceSnapshot parsePlace(JsonNode place) {
-        if (place == null || place.isNull()) {
-            return null;
-        }
-        if (!place.isObject()) {
-            throw new BookingValidationException("Place must be an object.");
-        }
-
-        String id = requiredText(place, "id", PLACE_ID_MAX_LENGTH);
-        String name = requiredText(place, "name", PLACE_NAME_MAX_LENGTH);
-        String address = optionalAddress(place);
-        double longitude = requiredCoordinate(place, "longitude", -180.0, 180.0);
-        double latitude = requiredCoordinate(place, "latitude", -90.0, 90.0);
-        JsonNode typeNode = place.get("type");
-        PlaceType type =
-                typeNode != null && typeNode.isString()
-                        ? PlaceType.fromValue(typeNode.asString())
-                        : null;
-        if (type == null) {
-            throw new BookingValidationException("Place type is invalid.");
-        }
-        JsonNode sourceNode = place.get("source");
-        if (sourceNode == null
-                || !sourceNode.isString()
-                || !PLACE_SOURCE.equals(sourceNode.asString())) {
-            throw new BookingValidationException("Place source must be mapbox.");
-        }
-
-        return new PlaceSnapshot(id, name, address, longitude, latitude, type, PLACE_SOURCE);
-    }
-
-    private static String requiredText(JsonNode place, String field, int maxLength) {
-        JsonNode valueNode = place.get(field);
-        if (valueNode == null || !valueNode.isString()) {
-            throw new BookingValidationException("Place " + field + " must be a non-empty string.");
-        }
-        String value = valueNode.asString();
-        validatePlaceText(value, field, maxLength);
-        return value;
-    }
-
-    private static String optionalAddress(JsonNode place) {
-        JsonNode valueNode = place.get("address");
-        if (valueNode == null || valueNode.isNull()) {
-            return null;
-        }
-        if (!valueNode.isString()) {
-            throw new BookingValidationException("Place address must be a non-empty string.");
-        }
-        String value = valueNode.asString();
-        validatePlaceText(value, "address", PLACE_ADDRESS_MAX_LENGTH);
-        return value;
-    }
-
-    private static void validatePlaceText(String value, String field, int maxLength) {
-        int characterCount = value.codePointCount(0, value.length());
-        if (value.isBlank() || characterCount > maxLength) {
-            throw new BookingValidationException(
-                    "Place " + field + " must contain 1–" + maxLength + " non-blank characters.");
-        }
-    }
-
-    private static double requiredCoordinate(
-            JsonNode place, String field, double minimum, double maximum) {
-        JsonNode valueNode = place.get(field);
-        if (valueNode == null || !valueNode.isNumber()) {
-            throw new BookingValidationException("Place " + field + " must be a valid coordinate.");
-        }
-        double value = valueNode.doubleValue();
-        if (!Double.isFinite(value) || value < minimum || value > maximum) {
-            throw new BookingValidationException(
-                    "Place " + field + " is outside the valid coordinate range.");
-        }
-        return value;
     }
 
     private static ParsedStart parseStartAt(String startAt) {

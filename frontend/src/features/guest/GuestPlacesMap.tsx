@@ -28,10 +28,6 @@ type MarkerEntry = {
   marker: MapboxMarker;
 };
 
-type MapWithMarkerTracking = MapboxMap & {
-  markers?: MapboxMarker[];
-};
-
 function markerLabel(place: GuestPlace): string {
   return `Выбрать место: ${place.name}`;
 }
@@ -42,6 +38,24 @@ function applyMarkerState(element: HTMLButtonElement, selected: boolean) {
   element.style.borderColor = selected ? "#1d4ed8" : "#ffffff";
   element.style.backgroundColor = selected ? "#1d4ed8" : "#2563eb";
   element.style.transform = selected ? "scale(1.25)" : "scale(1)";
+}
+
+function syncSelection(
+  markers: ReadonlyMap<string, MarkerEntry>,
+  places: GuestPlace[],
+  selectedPlaceId: string | null,
+  map: MapboxMap | null,
+) {
+  for (const [placeId, { element }] of markers) {
+    applyMarkerState(element, placeId === selectedPlaceId);
+  }
+  if (!selectedPlaceId || !map) {
+    return;
+  }
+  const selectedPlace = places.find((place) => place.id === selectedPlaceId);
+  if (selectedPlace) {
+    map.setCenter([selectedPlace.longitude, selectedPlace.latitude]);
+  }
 }
 
 function createMarkerElement(place: GuestPlace): HTMLButtonElement {
@@ -129,7 +143,7 @@ export function GuestPlacesMap({
     }
 
     let active = true;
-    let map: MapWithMarkerTracking | null = null;
+    let map: MapboxMap | null = null;
     const markerEntries: MarkerEntry[] = [];
 
     const destroyMap = () => {
@@ -179,7 +193,7 @@ export function GuestPlacesMap({
           style: MAP_STYLE,
           center: [origin.longitude, origin.latitude],
           zoom: 12,
-        }) as MapWithMarkerTracking;
+        });
         map = createdMap;
         mapRef.current = createdMap;
 
@@ -215,7 +229,6 @@ export function GuestPlacesMap({
         const currentSelectedPlaceId = selectedPlaceIdRef.current;
         for (const place of places) {
           const element = createMarkerElement(place);
-          applyMarkerState(element, place.id === currentSelectedPlaceId);
           element.addEventListener("click", () => {
             onSelectPlaceRef.current(place);
           });
@@ -225,12 +238,7 @@ export function GuestPlacesMap({
           markerEntries.push({ element, marker });
           markersRef.current.set(place.id, { element, marker });
         }
-        if (currentSelectedPlaceId) {
-          const selectedPlace = places.find((place) => place.id === currentSelectedPlaceId);
-          if (selectedPlace) {
-            createdMap.setCenter([selectedPlace.longitude, selectedPlace.latitude]);
-          }
-        }
+        syncSelection(markersRef.current, places, currentSelectedPlaceId, createdMap);
       } catch {
         fail();
       }
@@ -245,21 +253,9 @@ export function GuestPlacesMap({
   }, [accessToken, hasToken, origin.latitude, origin.longitude, places]);
 
   // Mapbox is an external system: its marker highlight and viewport must follow the controlled selection.
-  /* oxlint-disable react-you-might-not-need-an-effect/no-event-handler */
   useEffect(() => {
-    for (const [placeId, { element }] of markersRef.current) {
-      applyMarkerState(element, placeId === selectedPlaceId);
-    }
-    if (!selectedPlaceId) {
-      return;
-    }
-    const selectedPlace = places.find((place) => place.id === selectedPlaceId);
-    const map = mapRef.current;
-    if (selectedPlace && map) {
-      map.setCenter([selectedPlace.longitude, selectedPlace.latitude]);
-    }
+    syncSelection(markersRef.current, places, selectedPlaceId, mapRef.current);
   }, [places, selectedPlaceId]);
-  /* oxlint-enable react-you-might-not-need-an-effect/no-event-handler */
 
   if (!hasToken) {
     return (
