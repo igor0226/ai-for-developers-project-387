@@ -80,7 +80,9 @@ jobs:
           OPENCODE_CONFIG_CONTENT: '{
           "permissions": [
             {"action":"external_directory","resource":"*","effect":"deny"},
-            {"action":"question","resource":"*","effect":"deny"}
+            {"action":"question","resource":"*","effect":"deny"},
+            {"action":"websearch","resource":"*","effect":"deny"},
++           {"action":"webfetch","resource":"*","effect":"deny"}
           ]
           }'
         run: |
