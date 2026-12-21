@@ -12,8 +12,7 @@ set +e
 timeout --signal=INT --kill-after=20s 20m \
   opencode run --standalone --auto --archived \
     --model opencode/deepseek-v4.1-flash \
-    "$(cat "$prompt_path")" \
-    > "$report_path"
+    < "$prompt_path" > "$report_path"
 status=$?
 
 if [ "$status" -eq 0 ]; then

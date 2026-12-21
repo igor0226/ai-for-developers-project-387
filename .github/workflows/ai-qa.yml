@@ -166,7 +166,11 @@ jobs:
       - name: Run deterministic booking and stale-slot E2E with tracing
         id: e2e
         if: steps.initial-app.outcome == 'success'
-        run: pnpm exec playwright test --trace on
+        run: |
+          # Some Playwright scenarios start a separate backend from the executable JAR.
+          mkdir -p backend/build/libs
+          docker cp calendar-booking-qa:/app/app.jar backend/build/libs/app.jar
+          pnpm exec playwright test --trace on
         env:
           E2E_BASE_URL: http://127.0.0.1:8080
         continue-on-error: true
