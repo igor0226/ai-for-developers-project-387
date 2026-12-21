@@ -245,7 +245,13 @@ jobs:
             echo "error=required model credential is unavailable" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          bash trusted-tools/.github/scripts/run_ai_qa_agent.sh \
+          # The trusted base may still use the former name for the tracing capability.
+          mcp_config=trusted-tools/.github/scripts/playwright-mcp.json
+          jq '.capabilities |= map(if . == "tracing" then "devtools" else . end)' \
+            "$mcp_config" > "$mcp_config.tmp"
+          mv "$mcp_config.tmp" "$mcp_config"
+          # Keep the installed Node tools on PATH after the launcher changes to RUNNER_TEMP.
+          mise exec -- bash trusted-tools/.github/scripts/run_ai_qa_agent.sh \
             "$RUNNER_TEMP/ai-qa-prompt.txt" \
             "$GITHUB_WORKSPACE/qa-artifact/interactive-agent-output.txt" \
             "$RUNNER_TEMP/ai-qa-session"
