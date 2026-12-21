@@ -29,7 +29,7 @@
 ## Runtime and CI
 
 - The app implements meeting types, owner availability, guest bookings, and owner booking views. Runtime data is in memory only; there is no persistent database.
-- The app daemons listen on loopback. Linked worktrees get their own ports. To inspect or override those ports, see [parallel work in Git worktrees](../../README.md#параллельная-работа-в-git-worktree).
+- The app daemons listen on loopback.
 - The project Dockerfile builds and runs the app. CI and release workflow definitions live in the repository-root `.github/workflows/` alongside the preserved Hexlet workflow.
 - Git hooks are configured in `hk.pkl`; install them per clone with `hk install --mise`.
 
