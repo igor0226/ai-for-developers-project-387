@@ -36,7 +36,7 @@ class MapboxPlacesClient {
             ObjectMapper objectMapper,
             @Value("${calendar.booking.mapbox.base-url:https://api.mapbox.com}") String baseUrl,
             @Value("${calendar.booking.mapbox.timeout:10s}") Duration timeout,
-            @Value("${MAPBOX_ACCESS_TOKEN:}") String accessToken) {
+            @Value("${calendar.booking.mapbox.access-token:}") String accessToken) {
         this.objectMapper = objectMapper;
         this.baseUrl = normalizeBaseUrl(baseUrl);
         this.timeout = timeout;
