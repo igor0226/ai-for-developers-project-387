@@ -22,6 +22,22 @@ op getGuestAvailability(
   @query meetingTypeId: MeetingTypeId,
 ): AvailabilityWindow | BadRequestResponse | NotFoundResponse;
 
+@route("/api/v1/guest/places")
+@get
+/**
+ * Public guest URL; searches fixed place categories within 2 km of the given
+ * coordinates. Invalid coordinates return 400, complete upstream failure or
+ * timeout returns 502, and missing server Mapbox configuration returns 503.
+ * Guest coordinates are not logged or persisted.
+ */
+op searchGuestPlaces(
+  @query longitude: float64,
+  @query latitude: float64,
+): GuestPlacesResponse
+  | BadRequestResponse
+  | PlacesUpstreamErrorResponse
+  | PlacesUnavailableResponse;
+
 @route("/api/v1/guest/bookings")
 @post
 /**
@@ -208,6 +224,35 @@ model MeetingTypeSnapshot {
   duration: int32;
 }
 
+/** Fixed meeting-place categories supported by guest place search. */
+union PlaceType {
+  cafe: "cafe",
+  park: "park",
+  restaurant: "restaurant",
+  beach: "beach",
+}
+
+/**
+ * Up to ten nearest places within 2 km of the guest. areaName is determined
+ * by reverse geocoding and omitted when it cannot be resolved.
+ */
+model GuestPlacesResponse {
+  areaName?: string;
+  places: GuestPlace[];
+}
+
+model GuestPlace {
+  id: string;
+  name: string;
+  /** Single ready-to-show address line; omitted when Mapbox has no address. */
+  address?: string;
+  longitude: float64;
+  latitude: float64;
+  type: PlaceType;
+  /** Haversine distance in metres computed by the backend. */
+  distanceMeters: int32;
+}
+
 model CreatedBookingResponse {
   @statusCode statusCode: 201;
   @body body: Booking;
@@ -253,6 +298,16 @@ model SlotUnavailableResponse {
   @body body: SlotUnavailableError;
 }
 
+model PlacesUpstreamErrorResponse {
+  @statusCode statusCode: 502;
+  @body body: PlacesUpstreamError;
+}
+
+model PlacesUnavailableResponse {
+  @statusCode statusCode: 503;
+  @body body: PlacesUnavailableError;
+}
+
 /** Stable error body for syntactically invalid input or failed validation. */
 model InvalidRequestError {
   code: "INVALID_REQUEST";
@@ -268,5 +323,17 @@ model ResourceNotFoundError {
 /** Returned when a selected start has become stale or overlaps a booking. */
 model SlotUnavailableError {
   code: "SLOT_UNAVAILABLE";
+  message: string;
+}
+
+/** Returned when all Mapbox place categories fail or the upstream timeout expires. */
+model PlacesUpstreamError {
+  code: "PLACES_UPSTREAM_ERROR";
+  message: string;
+}
+
+/** Returned when the backend has no Mapbox access token configured. */
+model PlacesUnavailableError {
+  code: "PLACES_UNAVAILABLE";
   message: string;
 }
