@@ -22,6 +22,21 @@ op getGuestAvailability(
   @query meetingTypeId: MeetingTypeId,
 ): AvailabilityWindow | BadRequestResponse | NotFoundResponse;
 
+@route("/api/v1/guest/places")
+@get
+/**
+ * Public guest URL; coordinates are used only for this search and are not logged
+ * or stored. Categories, radius, sort order and result limit are fixed by the backend.
+ * Missing server Mapbox credentials return 503; upstream failure or timeout returns 502.
+ */
+op getGuestPlaces(
+  @query longitude: float64,
+  @query latitude: float64,
+): GuestPlacesResponse
+  | BadRequestResponse
+  | PlacesUnavailableResponse
+  | PlacesUpstreamErrorResponse;
+
 @route("/api/v1/guest/bookings")
 @post
 /**
@@ -268,5 +283,55 @@ model ResourceNotFoundError {
 /** Returned when a selected start has become stale or overlaps a booking. */
 model SlotUnavailableError {
   code: "SLOT_UNAVAILABLE";
+  message: string;
+}
+
+union PlaceType {
+  cafe: "cafe",
+  park: "park",
+  restaurant: "restaurant",
+  beach: "beach",
+}
+
+/**
+ * A nearby place found through Mapbox. The address is omitted when Mapbox has
+ * no address for the place; distanceMeters is computed by the backend.
+ */
+model GuestPlace {
+  id: string;
+  name: string;
+  address?: string;
+  longitude: float64;
+  latitude: float64;
+  type: PlaceType;
+  distanceMeters: int32;
+}
+
+/**
+ * Fixed search results: up to 10 places within 2 km, sorted by distance.
+ * areaName is the reverse-geocoded place or region, and is omitted when unknown.
+ */
+model GuestPlacesResponse {
+  areaName?: string;
+  places: GuestPlace[];
+}
+
+model PlacesUnavailableResponse {
+  @statusCode statusCode: 503;
+  @body body: PlacesUnavailableError;
+}
+
+model PlacesUpstreamErrorResponse {
+  @statusCode statusCode: 502;
+  @body body: PlacesUpstreamError;
+}
+
+model PlacesUnavailableError {
+  code: "PLACES_UNAVAILABLE";
+  message: string;
+}
+
+model PlacesUpstreamError {
+  code: "PLACES_UPSTREAM_ERROR";
   message: string;
 }

@@ -8,6 +8,7 @@ import {
   SlotUnavailableError,
 } from "./guestApi";
 import { SharedCalendar, type CalendarDate } from "../calendar/SharedCalendar";
+import { GuestPlaceStep } from "./GuestPlaceStep";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -313,6 +314,7 @@ export function GuestCalendarPage() {
             ) : null}
           </section>
         )}
+        {selectedType && selectedStart ? <GuestPlaceStep key={selectedStart} /> : null}
         {booking && (
           <section
             aria-live="polite"

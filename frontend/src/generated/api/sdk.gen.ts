@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateGuestBookingData, CreateGuestBookingErrors, CreateGuestBookingResponses, CreateOwnerMeetingTypeData, CreateOwnerMeetingTypeErrors, CreateOwnerMeetingTypeResponses, GetGuestAvailabilityData, GetGuestAvailabilityErrors, GetGuestAvailabilityResponses, GetHealthData, GetHealthResponses, GetOwnerAvailabilityData, GetOwnerAvailabilityResponses, ListGuestMeetingTypesData, ListGuestMeetingTypesResponses, ListOwnerMeetingTypesData, ListOwnerMeetingTypesResponses, ListUpcomingOwnerBookingsData, ListUpcomingOwnerBookingsResponses, ReplaceOwnerAvailabilityData, ReplaceOwnerAvailabilityErrors, ReplaceOwnerAvailabilityResponses, UpdateOwnerMeetingTypeData, UpdateOwnerMeetingTypeErrors, UpdateOwnerMeetingTypeResponses } from './types.gen';
+import type { CreateGuestBookingData, CreateGuestBookingErrors, CreateGuestBookingResponses, CreateOwnerMeetingTypeData, CreateOwnerMeetingTypeErrors, CreateOwnerMeetingTypeResponses, GetGuestAvailabilityData, GetGuestAvailabilityErrors, GetGuestAvailabilityResponses, GetGuestPlacesData, GetGuestPlacesErrors, GetGuestPlacesResponses, GetHealthData, GetHealthResponses, GetOwnerAvailabilityData, GetOwnerAvailabilityResponses, ListGuestMeetingTypesData, ListGuestMeetingTypesResponses, ListOwnerMeetingTypesData, ListOwnerMeetingTypesResponses, ListUpcomingOwnerBookingsData, ListUpcomingOwnerBookingsResponses, ReplaceOwnerAvailabilityData, ReplaceOwnerAvailabilityErrors, ReplaceOwnerAvailabilityResponses, UpdateOwnerMeetingTypeData, UpdateOwnerMeetingTypeErrors, UpdateOwnerMeetingTypeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -41,6 +41,13 @@ export const createGuestBooking = <ThrowOnError extends boolean = false>(options
  * Public guest URL; returns only active meeting types. No authentication is required.
  */
 export const listGuestMeetingTypes = <ThrowOnError extends boolean = false>(options?: Options<ListGuestMeetingTypesData, ThrowOnError>): RequestResult<ListGuestMeetingTypesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListGuestMeetingTypesResponses, unknown, ThrowOnError>({ url: '/api/v1/guest/meeting-types', ...options });
+
+/**
+ * Public guest URL; coordinates are used only for this search and are not logged
+ * or stored. Categories, radius, sort order and result limit are fixed by the backend.
+ * Missing server Mapbox credentials return 503; upstream failure or timeout returns 502.
+ */
+export const getGuestPlaces = <ThrowOnError extends boolean = false>(options: Options<GetGuestPlacesData, ThrowOnError>): RequestResult<GetGuestPlacesResponses, GetGuestPlacesErrors, ThrowOnError> => (options.client ?? client).get<GetGuestPlacesResponses, GetGuestPlacesErrors, ThrowOnError>({ url: '/api/v1/guest/places', ...options });
 
 /**
  * Public owner URL; no authentication is required.

@@ -87,6 +87,53 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/MeetingType'
+  /api/v1/guest/places:
+    get:
+      operationId: getGuestPlaces
+      description: |-
+        Public guest URL; coordinates are used only for this search and are not logged
+        or stored. Categories, radius, sort order and result limit are fixed by the backend.
+        Missing server Mapbox credentials return 503; upstream failure or timeout returns 502.
+      parameters:
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+          explode: false
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestPlacesResponse'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidRequestError'
+        '502':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacesUpstreamError'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlacesUnavailableError'
   /api/v1/owner/availability:
     get:
       operationId: getOwnerAvailability
@@ -334,6 +381,50 @@ components:
       description: |-
         A fixed UTC offset in signed HH:mm form (RFC 3339 offset syntax). It remains
         constant year-round; daylight-saving transitions are not applied.
+    GuestPlace:
+      type: object
+      required:
+        - id
+        - name
+        - longitude
+        - latitude
+        - type
+        - distanceMeters
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        address:
+          type: string
+        longitude:
+          type: number
+          format: double
+        latitude:
+          type: number
+          format: double
+        type:
+          $ref: '#/components/schemas/PlaceType'
+        distanceMeters:
+          type: integer
+          format: int32
+      description: |-
+        A nearby place found through Mapbox. The address is omitted when Mapbox has
+        no address for the place; distanceMeters is computed by the backend.
+    GuestPlacesResponse:
+      type: object
+      required:
+        - places
+      properties:
+        areaName:
+          type: string
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuestPlace'
+      description: |-
+        Fixed search results: up to 10 places within 2 km, sorted by distance.
+        areaName is the reverse-geocoded place or region, and is omitted when unknown.
     HealthResponse:
       type: object
       required:
@@ -431,6 +522,37 @@ components:
       description: |-
         An RFC 3339 timestamp carrying the owner's configured fixed UTC offset.
         The offset is not a time zone and never changes for daylight saving time.
+    PlaceType:
+      type: string
+      enum:
+        - cafe
+        - park
+        - restaurant
+        - beach
+    PlacesUnavailableError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - PLACES_UNAVAILABLE
+        message:
+          type: string
+    PlacesUpstreamError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - PLACES_UPSTREAM_ERROR
+        message:
+          type: string
     ReplaceOwnerAvailabilityRequest:
       type: object
       required:
