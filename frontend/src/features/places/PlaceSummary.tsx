@@ -1,4 +1,6 @@
-import type { PlaceSnapshot, PlaceType } from "@/generated/api/types.gen";
+import type { PlaceSnapshot, PlaceType } from "@/generated/api";
+
+export const PLACE_SOURCE = "mapbox" as const;
 
 export const PLACE_TYPE_LABELS: Record<PlaceType, string> = {
   cafe: "Кафе",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as MapboxMap, Marker as MapboxMarker } from "mapbox-gl";
-import type { GuestPlace } from "@/generated/api/types.gen";
+import type { GuestPlace } from "@/generated/api";
+import type { Coordinates } from "../places/coordinates";
 
 const SEARCH_RADIUS_METERS = 2000;
 const SEARCH_AREA_SOURCE_ID = "guest-search-area";
@@ -10,11 +11,6 @@ const MAP_STYLE = "mapbox://styles/mapbox/streets-v12";
 const MISSING_TOKEN_MESSAGE =
   "Карта недоступна: не задан публичный токен Mapbox. Поиск мест и список работают.";
 const MAP_FAILED_MESSAGE = "Не удалось показать карту. Список мест остаётся доступным.";
-
-type Coordinates = {
-  longitude: number;
-  latitude: number;
-};
 
 type GuestPlacesMapProps = {
   places: GuestPlace[];
@@ -257,24 +253,15 @@ export function GuestPlacesMap({
     syncSelection(markersRef.current, places, selectedPlaceId, mapRef.current);
   }, [places, selectedPlaceId]);
 
-  if (!hasToken) {
-    return (
-      <section
-        aria-label="Карта мест рядом"
-        className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700"
-      >
-        <p>{MISSING_TOKEN_MESSAGE}</p>
-      </section>
-    );
-  }
+  const unavailableMessage = !hasToken ? MISSING_TOKEN_MESSAGE : failed ? MAP_FAILED_MESSAGE : null;
 
-  if (failed) {
+  if (unavailableMessage) {
     return (
       <section
         aria-label="Карта мест рядом"
         className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700"
       >
-        <p>{MAP_FAILED_MESSAGE}</p>
+        <p>{unavailableMessage}</p>
       </section>
     );
   }

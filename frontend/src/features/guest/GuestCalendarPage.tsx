@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
-import type {
-  AvailabilityWindow,
-  Booking,
-  MeetingType,
-  PlaceSnapshot,
-} from "@/generated/api/types.gen";
+import type { AvailabilityWindow, Booking, MeetingType, PlaceSnapshot } from "@/generated/api";
 import {
   createGuestBookingRequest,
   fetchGuestAvailability,
@@ -304,21 +299,31 @@ export function GuestCalendarPage() {
                       </p>
                     ) : null}
                     {selectedStart && (
-                      <div className="flex flex-wrap items-center gap-3">
+                      <>
                         <p className="text-sm text-muted-foreground">
                           Вы выбрали {formatOwnerTime(selectedStart)}.
                         </p>
-                        <button
-                          className="min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
-                          disabled={bookingState === "submitting"}
-                          onClick={() => void submitBooking()}
-                          type="button"
-                        >
-                          {bookingState === "submitting"
-                            ? "Создаём бронирование…"
-                            : "Подтвердить бронирование"}
-                        </button>
-                      </div>
+                        {!placeStepSkipped ? (
+                          <GuestPlaceStep
+                            key={`${selectedStart}:${placeDraftVersion}`}
+                            onSelectedPlaceChange={setSelectedPlace}
+                            onSkip={skipPlaceStep}
+                            selectedPlace={selectedPlace}
+                          />
+                        ) : null}
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                          <button
+                            className="min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
+                            disabled={bookingState === "submitting"}
+                            onClick={() => void submitBooking()}
+                            type="button"
+                          >
+                            {bookingState === "submitting"
+                              ? "Создаём бронирование…"
+                              : "Подтвердить бронирование"}
+                          </button>
+                        </div>
+                      </>
                     )}
                     {bookingState === "conflict" && (
                       <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -346,14 +351,6 @@ export function GuestCalendarPage() {
             ) : null}
           </section>
         )}
-        {selectedType && selectedStart && !placeStepSkipped ? (
-          <GuestPlaceStep
-            key={`${selectedStart}:${placeDraftVersion}`}
-            onSelectedPlaceChange={setSelectedPlace}
-            onSkip={skipPlaceStep}
-            selectedPlace={selectedPlace}
-          />
-        ) : null}
         {booking && (
           <section
             aria-live="polite"

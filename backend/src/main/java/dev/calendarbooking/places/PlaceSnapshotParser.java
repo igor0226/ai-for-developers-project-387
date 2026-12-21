@@ -8,7 +8,6 @@ public final class PlaceSnapshotParser {
     private static final int PLACE_ID_MAX_LENGTH = 256;
     private static final int PLACE_NAME_MAX_LENGTH = 200;
     private static final int PLACE_ADDRESS_MAX_LENGTH = 500;
-    private static final String PLACE_SOURCE = "mapbox";
 
     private PlaceSnapshotParser() {}
 
@@ -36,11 +35,13 @@ public final class PlaceSnapshotParser {
         JsonNode sourceNode = place.get("source");
         if (sourceNode == null
                 || !sourceNode.isString()
-                || !PLACE_SOURCE.equals(sourceNode.asString())) {
-            throw new InvalidPlaceSnapshotException("Place source must be mapbox.");
+                || !PlaceSnapshot.SOURCE_MAPBOX.equals(sourceNode.asString())) {
+            throw new InvalidPlaceSnapshotException(
+                    "Place source must be " + PlaceSnapshot.SOURCE_MAPBOX + ".");
         }
 
-        return new PlaceSnapshot(id, name, address, longitude, latitude, type, PLACE_SOURCE);
+        return new PlaceSnapshot(
+                id, name, address, longitude, latitude, type, PlaceSnapshot.SOURCE_MAPBOX);
     }
 
     private static String requiredText(JsonNode place, String field, int maxLength) {

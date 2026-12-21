@@ -2,9 +2,9 @@ package dev.calendarbooking.places;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -20,31 +20,31 @@ public class GuestPlacesService {
         this.mapboxPlacesClient = mapboxPlacesClient;
     }
 
-    public GuestPlacesResponse search(double longitude, double latitude) {
-        MapboxPlacesClient.SearchResult searchResult =
-                mapboxPlacesClient.search(longitude, latitude);
+    public GuestPlacesResponse search(PlacesCoordinate origin) {
+        MapboxPlacesClient.SearchResult searchResult = mapboxPlacesClient.search(origin);
 
-        Map<String, Candidate> uniquePlaces = new LinkedHashMap<>();
+        Set<String> seenPlaceIds = new HashSet<>();
+        List<Candidate> withinRange = new ArrayList<>();
         for (PlaceType type : PlaceType.values()) {
             for (MapboxPlacesClient.MapboxPlace place :
                     searchResult.placesByType().getOrDefault(type, List.of())) {
-                uniquePlaces.putIfAbsent(place.id(), new Candidate(place, type));
-            }
-        }
-
-        List<CandidateDistance> withinRange = new ArrayList<>();
-        for (Candidate candidate : uniquePlaces.values()) {
-            MapboxPlacesClient.MapboxPlace place = candidate.place();
-            double distanceMeters =
-                    haversineMeters(latitude, longitude, place.latitude(), place.longitude());
-            if (distanceMeters <= MAX_DISTANCE_METERS) {
-                withinRange.add(
-                        new CandidateDistance(candidate.place(), candidate.type(), distanceMeters));
+                if (!seenPlaceIds.add(place.id())) {
+                    continue;
+                }
+                double distanceMeters =
+                        haversineMeters(
+                                origin.latitude(),
+                                origin.longitude(),
+                                place.latitude(),
+                                place.longitude());
+                if (distanceMeters <= MAX_DISTANCE_METERS) {
+                    withinRange.add(new Candidate(place, type, distanceMeters));
+                }
             }
         }
 
         withinRange.sort(
-                Comparator.comparingDouble(CandidateDistance::distanceMeters)
+                Comparator.comparingDouble(Candidate::distanceMeters)
                         .thenComparing(candidate -> candidate.place().id()));
         List<GuestPlace> places =
                 withinRange.stream()
@@ -80,8 +80,6 @@ public class GuestPlacesService {
         return EARTH_RADIUS_METERS * c;
     }
 
-    private record Candidate(MapboxPlacesClient.MapboxPlace place, PlaceType type) {}
-
-    private record CandidateDistance(
+    private record Candidate(
             MapboxPlacesClient.MapboxPlace place, PlaceType type, double distanceMeters) {}
 }

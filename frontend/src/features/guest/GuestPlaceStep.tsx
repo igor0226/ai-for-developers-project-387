@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { GuestPlace, PlaceSnapshot } from "@/generated/api/types.gen";
-import { PLACE_TYPE_LABELS } from "../places/PlaceSummary";
+import type { GuestPlace, PlaceSnapshot } from "@/generated/api";
+import type { Coordinates } from "../places/coordinates";
+import { PLACE_SOURCE, PLACE_TYPE_LABELS } from "../places/PlaceSummary";
 import { GuestPlacesMap } from "./GuestPlacesMap";
 import { fetchGuestPlaces, PlacesUnavailableError, PlacesUpstreamError } from "./guestApi";
 
@@ -73,7 +74,7 @@ function toPlaceSnapshot(place: GuestPlace): PlaceSnapshot {
     longitude: place.longitude,
     latitude: place.latitude,
     type: place.type,
-    source: "mapbox",
+    source: PLACE_SOURCE,
   };
   if (place.address) {
     snapshot.address = place.address;
@@ -96,12 +97,9 @@ export function GuestPlaceStep({
   const [areaName, setAreaName] = useState<string | null>(null);
   const [places, setPlaces] = useState<GuestPlace[]>([]);
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
-  const [searchOrigin, setSearchOrigin] = useState<{
-    longitude: number;
-    latitude: number;
-  } | null>(null);
+  const [searchOrigin, setSearchOrigin] = useState<Coordinates | null>(null);
   const [searchError, setSearchError] = useState<SearchError | null>(null);
-  const lastCoordinates = useRef<{ longitude: number; latitude: number } | null>(null);
+  const lastCoordinates = useRef<Coordinates | null>(null);
   const searchId = useRef(0);
   const mounted = useRef(true);
   const abortController = useRef<AbortController | null>(null);
@@ -150,17 +148,24 @@ export function GuestPlaceStep({
       });
   }
 
-  function searchNearbyPlaces() {
+  function resetDraftForAttempt(setSearching: boolean): number {
     onSelectedPlaceChange(null);
     abortController.current?.abort();
     abortController.current = null;
     setSearchError(null);
+    if (setSearching) {
+      setSearchState("searching");
+    }
+    return ++searchId.current;
+  }
+
+  function searchNearbyPlaces() {
+    const currentSearch = resetDraftForAttempt(false);
     setPlaces([]);
     setAreaName(null);
     setAccuracyMeters(null);
     setSearchOrigin(null);
     lastCoordinates.current = null;
-    const currentSearch = ++searchId.current;
 
     if (window.isSecureContext === false) {
       setSearchError(
@@ -210,13 +215,8 @@ export function GuestPlaceStep({
     if (!searchError) {
       return;
     }
-    onSelectedPlaceChange(null);
-    abortController.current?.abort();
-    abortController.current = null;
-    setSearchError(null);
     if (searchError.retry === "places" && lastCoordinates.current) {
-      const currentSearch = ++searchId.current;
-      setSearchState("searching");
+      const currentSearch = resetDraftForAttempt(true);
       requestPlaces(
         lastCoordinates.current.longitude,
         lastCoordinates.current.latitude,

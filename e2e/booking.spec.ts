@@ -223,7 +223,13 @@ test.describe("booking through the real application and API", () => {
       await cafe.click();
       await expect(cafe).toHaveAttribute("aria-pressed", "true");
       await expect(park).toHaveAttribute("aria-pressed", "false");
-      await expect(placeStep.getByRole("region", { name: "Карта мест рядом" })).toBeVisible();
+      const mapRegion = placeStep.getByRole("region", { name: "Карта мест рядом" });
+      await expect(mapRegion).toBeVisible();
+      await expect(
+        mapRegion.getByText(
+          "Карта недоступна: не задан публичный токен Mapbox. Поиск мест и список работают.",
+        ),
+      ).toBeVisible();
       expect(placesStub.requests).toEqual([{ longitude: 37.6, latitude: 55.75 }]);
 
       await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
@@ -248,6 +254,58 @@ test.describe("booking through the real application and API", () => {
       await expect(booking.getByRole("button")).toHaveCount(0);
       await expect(booking.getByRole("application")).toHaveCount(0);
       await placesStub.uninstall();
+    });
+
+    test("shows the server-unavailable place message and books without a place", async ({
+      page,
+    }) => {
+      const meetingType = uniqueMeetingType();
+      await createMeetingType(page, meetingType);
+      await configureWeeklySchedule(page);
+
+      const selectedSlot = await selectFirstAvailableSlot(page, meetingType);
+      let placeRequests = 0;
+      await page.route("**/api/v1/guest/places*", async (route) => {
+        placeRequests += 1;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "PLACES_UNAVAILABLE",
+            message: "Place search is not configured.",
+          }),
+        });
+      });
+
+      const placeStep = page.getByRole("region", { name: "Подбор места встречи" });
+      await placeStep.getByRole("button", { name: "Найти места рядом" }).click();
+      await expect(placeStep.getByRole("alert")).toHaveText(
+        "Подбор мест недоступен: на сервере не настроен Mapbox.",
+      );
+      await expect(placeStep.getByRole("button", { name: "Повторить" })).toBeVisible();
+      const continueButton = placeStep.getByRole("button", { name: "Продолжить без места" });
+      await expect(continueButton).toBeVisible();
+      expect(placeRequests).toBe(1);
+
+      await continueButton.click();
+      await expect(placeStep).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Подтвердить бронирование" }).click();
+      await expect(page.getByRole("heading", { name: "Встреча подтверждена" })).toBeVisible();
+      const confirmation = page.getByRole("region", { name: "Встреча подтверждена" });
+      await expect(
+        confirmation.getByText(selectedSlot.startAt.slice(11, 16), { exact: false }),
+      ).toBeVisible();
+      await expect(confirmation.getByText("Место встречи")).toHaveCount(0);
+
+      await page.goto("/owner/bookings");
+      await expect(page.getByRole("heading", { name: "Предстоящие встречи" })).toBeVisible();
+      const booking = page.getByRole("article").filter({
+        has: page.getByRole("heading", { name: meetingType.title, exact: true }),
+      });
+      await expect(booking).toHaveCount(1);
+      await expect(booking.getByText("Место встречи")).toHaveCount(0);
+      expect(placeRequests).toBe(1);
     });
   });
 

@@ -11,4 +11,7 @@ public record PlaceSnapshot(
         double longitude,
         double latitude,
         PlaceType type,
-        String source) {}
+        String source) {
+
+    public static final String SOURCE_MAPBOX = "mapbox";
+}

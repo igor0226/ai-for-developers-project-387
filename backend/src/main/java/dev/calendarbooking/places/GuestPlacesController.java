@@ -26,8 +26,8 @@ public class GuestPlacesController {
     public GuestPlacesResponse getPlaces(
             @RequestParam(required = false) String longitude,
             @RequestParam(required = false) String latitude) {
-        Coordinates coordinates = parseCoordinates(longitude, latitude);
-        return guestPlacesService.search(coordinates.longitude(), coordinates.latitude());
+        PlacesCoordinate coordinates = parseCoordinates(longitude, latitude);
+        return guestPlacesService.search(coordinates);
     }
 
     @ExceptionHandler(InvalidGuestPlacesRequestException.class)
@@ -53,7 +53,7 @@ public class GuestPlacesController {
                                 "Place search is temporarily unavailable."));
     }
 
-    private static Coordinates parseCoordinates(String longitude, String latitude) {
+    private static PlacesCoordinate parseCoordinates(String longitude, String latitude) {
         if (longitude == null
                 || latitude == null
                 || !DECIMAL_NUMBER.matcher(longitude).matches()
@@ -76,10 +76,8 @@ public class GuestPlacesController {
                 || parsedLatitude > 90.0) {
             throw new InvalidGuestPlacesRequestException();
         }
-        return new Coordinates(parsedLongitude, parsedLatitude);
+        return new PlacesCoordinate(parsedLongitude, parsedLatitude);
     }
-
-    private record Coordinates(double longitude, double latitude) {}
 
     public record PlacesApiError(String code, String message) {}
 }

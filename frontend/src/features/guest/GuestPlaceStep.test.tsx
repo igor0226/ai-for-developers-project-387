@@ -382,6 +382,10 @@ describe("guest place search step", () => {
         "Координаты используются только для поиска мест рядом через Mapbox и не сохраняются в бронировании",
       ),
     ).toBeVisible();
+    const confirmButton = screen.getByRole("button", { name: "Подтвердить бронирование" });
+    expect(
+      step.compareDocumentPosition(confirmButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(getCurrentPosition).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Консультация.*30 минут/ }));

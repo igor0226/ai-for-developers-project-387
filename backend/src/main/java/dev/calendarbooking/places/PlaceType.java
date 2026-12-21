@@ -4,17 +4,15 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 /** Fixed guest place categories supported by the place search. */
 public enum PlaceType {
-    CAFE("cafe", "cafe"),
-    PARK("park", "park"),
-    RESTAURANT("restaurant", "restaurant"),
-    BEACH("beach", "beach");
+    CAFE("cafe"),
+    PARK("park"),
+    RESTAURANT("restaurant"),
+    BEACH("beach");
 
     private final String value;
-    private final String mapboxCategory;
 
-    PlaceType(String value, String mapboxCategory) {
+    PlaceType(String value) {
         this.value = value;
-        this.mapboxCategory = mapboxCategory;
     }
 
     @JsonValue
@@ -29,9 +27,5 @@ public enum PlaceType {
             }
         }
         return null;
-    }
-
-    String mapboxCategory() {
-        return mapboxCategory;
     }
 }

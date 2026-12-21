@@ -48,7 +48,7 @@ class MapboxPlacesClient {
                         .build();
     }
 
-    SearchResult search(double longitude, double latitude) {
+    SearchResult search(PlacesCoordinate origin) {
         if (accessToken == null || accessToken.isBlank()) {
             throw new PlacesUnavailableException();
         }
@@ -56,9 +56,9 @@ class MapboxPlacesClient {
         Map<PlaceType, CompletableFuture<List<MapboxPlace>>> categoryFutures =
                 new EnumMap<>(PlaceType.class);
         for (PlaceType type : PlaceType.values()) {
-            categoryFutures.put(type, fetchCategory(type, longitude, latitude));
+            categoryFutures.put(type, fetchCategory(type, origin));
         }
-        CompletableFuture<String> areaNameFuture = fetchAreaName(longitude, latitude);
+        CompletableFuture<String> areaNameFuture = fetchAreaName(origin);
 
         Map<PlaceType, List<MapboxPlace>> placesByType = new EnumMap<>(PlaceType.class);
         for (Map.Entry<PlaceType, CompletableFuture<List<MapboxPlace>>> entry :
@@ -84,33 +84,30 @@ class MapboxPlacesClient {
     }
 
     private CompletableFuture<List<MapboxPlace>> fetchCategory(
-            PlaceType type, double longitude, double latitude) {
+            PlaceType type, PlacesCoordinate origin) {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("access_token", accessToken);
-        query.put("proximity", longitude + "," + latitude);
+        query.put("proximity", origin.longitude() + "," + origin.latitude());
         query.put("language", "ru");
         query.put("limit", Integer.toString(CATEGORY_LIMIT));
-        URI uri = buildUri(CATEGORY_PATH + type.mapboxCategory(), query);
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
-        return httpClient
-                .sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                .thenApply(response -> {
-                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                        throw new PlacesUpstreamException();
-                    }
-                    return parsePlaces(response.body());
-                });
+        return sendGet(CATEGORY_PATH + type.value(), query).thenApply(this::parsePlaces);
     }
 
-    private CompletableFuture<String> fetchAreaName(double longitude, double latitude) {
+    private CompletableFuture<String> fetchAreaName(PlacesCoordinate origin) {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("access_token", accessToken);
-        query.put("longitude", Double.toString(longitude));
-        query.put("latitude", Double.toString(latitude));
+        query.put("longitude", Double.toString(origin.longitude()));
+        query.put("latitude", Double.toString(origin.latitude()));
         query.put("language", "ru");
         query.put("types", "place,region");
         query.put("limit", Integer.toString(REVERSE_LIMIT));
-        URI uri = buildUri(REVERSE_PATH, query);
+        return sendGet(REVERSE_PATH, query)
+                .thenApply(this::parseAreaName)
+                .exceptionally(exception -> null);
+    }
+
+    private CompletableFuture<String> sendGet(String path, Map<String, String> query) {
+        URI uri = buildUri(path, query);
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
         return httpClient
                 .sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
@@ -118,9 +115,8 @@ class MapboxPlacesClient {
                     if (response.statusCode() < 200 || response.statusCode() >= 300) {
                         throw new PlacesUpstreamException();
                     }
-                    return parseAreaName(response.body());
-                })
-                .exceptionally(exception -> null);
+                    return response.body();
+                });
     }
 
     private List<MapboxPlace> parsePlaces(String body) {
@@ -140,7 +136,7 @@ class MapboxPlacesClient {
                 continue;
             }
             String address =
-                    firstNonBlank(
+                    firstNonNull(
                             textValue(properties, "full_address"),
                             textValue(properties, "place_formatted"));
             places.add(new MapboxPlace(id, name, address, longitude, latitude));
@@ -198,11 +194,8 @@ class MapboxPlacesClient {
         return text.isBlank() ? null : text;
     }
 
-    private static String firstNonBlank(String first, String second) {
-        if (first != null) {
-            return first;
-        }
-        return second;
+    private static String firstNonNull(String first, String second) {
+        return first != null ? first : second;
     }
 
     private static String normalizeBaseUrl(String baseUrl) {
