@@ -23,8 +23,8 @@ events for PRs that are ready for review. It also accepts explicit `/ai-review`
 or `/ai-qa` commands in new PR conversation or review comments once the PR is
 ready. Admission checks the current draft status through the GitHub API before
 reserving an attempt, so drafts use no budget. It rejects untrusted or bot
-actors, non-PR issues, and fork PRs. The `workflow` input selects the command
-and its budget of five attempts for `review` or three for `qa`.
+actors, non-PR issues, and fork PRs. The `workflow` input selects the command.
+Each PR has a separate budget of ten attempts for `review` and ten for `qa`.
 
 The caller needs `pull-requests: write` so admission can create and update its
 hidden budget comment.
