@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -36,6 +37,19 @@ class GitHubApiTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def test_includes_stderr_when_gh_api_fails(self) -> None:
+        error = subprocess.CalledProcessError(
+            1,
+            ["gh", "api"],
+            stderr="HTTP 403: Resource not accessible by integration\n",
+        )
+        with patch("github_api.subprocess.run", side_effect=error):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "gh api failed: HTTP 403: Resource not accessible by integration",
+            ):
+                gh_api("repos/example/calendar/issues/19/comments")
 
 
 if __name__ == "__main__":
