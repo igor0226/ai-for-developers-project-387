@@ -94,6 +94,62 @@ describe("owner upcoming bookings", () => {
     expect(screen.queryByRole("button", { name: /отменить|перенести/i })).not.toBeInTheDocument();
   });
 
+  it("shows the meeting place for upcoming bookings and omits it when no place was chosen", async () => {
+    const bookingsWithPlaces = [
+      {
+        ...bookings[0],
+        place: {
+          id: "cafe-1",
+          name: "Кофейня у парка",
+          address: "ул. Тверская, 1",
+          longitude: 37.6,
+          latitude: 55.75,
+          type: "cafe",
+          source: "mapbox",
+        },
+      },
+      {
+        ...bookings[1],
+        place: {
+          id: "park-1",
+          name: "Городской парк",
+          longitude: 37.61,
+          latitude: 55.76,
+          type: "park",
+          source: "mapbox",
+        },
+      },
+      {
+        bookingId: "booking-no-place",
+        meetingTypeSnapshot: {
+          id: "intro",
+          title: "Знакомство",
+          duration: 20,
+        },
+        guestProfileId: "guest-profile",
+        startAt: "2026-12-16T10:00:00+00:00",
+        endAt: "2026-12-16T10:20:00+00:00",
+      },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(jsonResponse(bookingsWithPlaces))),
+    );
+    openOwnerBookingsPage();
+
+    const appointments = await screen.findByRole("region", { name: "Предстоящие встречи" });
+    const articles = within(appointments).getAllByRole("article");
+    expect(within(articles[0]).getByText("Кофейня у парка")).toBeVisible();
+    expect(within(articles[0]).getByText("Кафе")).toBeVisible();
+    expect(within(articles[0]).getByText("ул. Тверская, 1")).toBeVisible();
+    expect(within(articles[1]).getByText("Городской парк")).toBeVisible();
+    expect(within(articles[1]).getByText("Парк")).toBeVisible();
+    expect(within(articles[1]).queryByText("ул. Тверская, 1")).not.toBeInTheDocument();
+    expect(within(articles[2]).queryByText("Место встречи")).not.toBeInTheDocument();
+    expect(within(appointments).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(appointments).queryByRole("application")).not.toBeInTheDocument();
+  });
+
   it("shows a clear empty state when there are no upcoming bookings", async () => {
     vi.stubGlobal(
       "fetch",

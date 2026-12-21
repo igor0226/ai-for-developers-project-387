@@ -27,6 +27,7 @@ export function OwnerBookingsPage() {
       label: booking.meetingTypeSnapshot.title,
       startTime: formatOwnerTime(booking.startAt),
       endTime: formatOwnerTime(booking.endAt),
+      place: booking.place,
     });
   }
 

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
+import { ApiRequestMock } from "../../test/apiRequestMock";
 
 const meetingTypes = [
   {
@@ -86,16 +87,7 @@ function stubGeolocation(getCurrentPosition: GeolocationStub) {
 }
 
 function openBookingPage() {
-  vi.stubGlobal(
-    "Request",
-    class {
-      readonly url: string;
-
-      constructor(input: RequestInfo | URL) {
-        this.url = String(input);
-      }
-    },
-  );
+  vi.stubGlobal("Request", ApiRequestMock);
   window.history.replaceState({}, "", "/booking");
   return render(<App />);
 }
@@ -244,6 +236,40 @@ describe("guest place search step", () => {
     expect(within(items[1]).queryByText("ул. Тверская, 1")).not.toBeInTheDocument();
   });
 
+  it("lets the guest select one place, replace it, and clear the selection without hiding the step", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    stubBookingFetch();
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    const cafe = within(list).getByRole("button", { name: /Кофейня у парка/ });
+    const park = within(list).getByRole("button", { name: /Городской парк/ });
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(park).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(cafe);
+    expect(cafe).toHaveAttribute("aria-pressed", "true");
+    expect(park).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(park);
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(park).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Снять выбор" }));
+    expect(cafe).toHaveAttribute("aria-pressed", "false");
+    expect(park).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("region", { name: "Подбор места встречи" })).toBeVisible();
+    expect(screen.getByRole("list", { name: "Найденные места" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Найти места рядом" })).toBeVisible();
+  });
+
   it("warns when the browser location is less accurate than one kilometre", async () => {
     let successCallback: PositionCallback | undefined;
     stubGeolocation((success) => {
@@ -292,5 +318,116 @@ describe("guest place search step", () => {
         name: /Вот какие места могут подойти для видеовстречи в /,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it("submits the selected place snapshot with the booking and shows it in confirmation", async () => {
+    let successCallback: PositionCallback | undefined;
+    stubGeolocation((success) => {
+      successCallback = success;
+    });
+    const createdBooking = {
+      bookingId: "booking-place",
+      meetingTypeSnapshot: {
+        id: "intro",
+        title: "Знакомство",
+        description: "Короткий разговор",
+        duration: 20,
+      },
+      guestProfileId: "guest-profile",
+      startAt: "2026-12-14T09:05:00+05:30",
+      endAt: "2026-12-14T09:25:00+05:30",
+    };
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/places")) {
+        return Promise.resolve(jsonResponse(placesResponse));
+      }
+      if (url.includes("/bookings")) {
+        const requestBody = JSON.parse(String((input as ApiRequestMock).body)) as {
+          place?: unknown;
+        };
+        return Promise.resolve(jsonResponse({ ...createdBooking, place: requestBody.place }, 201));
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Найти места рядом" }));
+    await waitFor(() => expect(successCallback).toBeTypeOf("function"));
+    resolveGeolocation(successCallback!, 37.6, 55.75, 50);
+    const list = await screen.findByRole("list", { name: "Найденные места" });
+    fireEvent.click(within(list).getByRole("button", { name: /Кофейня у парка/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+    const bookingRequest = fetchMock.mock.calls
+      .map(([input]) => input)
+      .find((input) => requestUrl(input).includes("/bookings")) as ApiRequestMock;
+    const body = JSON.parse(String(bookingRequest.body)) as {
+      place?: Record<string, unknown>;
+    };
+    expect(body.place).toEqual({
+      id: "cafe-1",
+      name: "Кофейня у парка",
+      address: "ул. Тверская, 1",
+      longitude: 37.6,
+      latitude: 55.75,
+      type: "cafe",
+      source: "mapbox",
+    });
+    expect(body.place).not.toHaveProperty("distanceMeters");
+
+    const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
+    expect(within(confirmation).getByText("Место встречи")).toBeVisible();
+    expect(within(confirmation).getByText("Кофейня у парка")).toBeVisible();
+    expect(within(confirmation).getByText("Кафе")).toBeVisible();
+    expect(within(confirmation).getByText("ул. Тверская, 1")).toBeVisible();
+  });
+
+  it("submits no place and omits the place block when booking without a selected place", async () => {
+    const createdBooking = {
+      bookingId: "booking-no-place",
+      meetingTypeSnapshot: {
+        id: "intro",
+        title: "Знакомство",
+        description: "Короткий разговор",
+        duration: 20,
+      },
+      guestProfileId: "guest-profile",
+      startAt: "2026-12-14T09:05:00+05:30",
+      endAt: "2026-12-14T09:25:00+05:30",
+    };
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<Response>>((input) => {
+      const url = requestUrl(input);
+      if (url.includes("/meeting-types")) {
+        return Promise.resolve(jsonResponse(meetingTypes));
+      }
+      if (url.includes("/bookings")) {
+        return Promise.resolve(jsonResponse(createdBooking, 201));
+      }
+      return Promise.resolve(
+        jsonResponse(availability([{ startAt: "2026-12-14T09:05:00+05:30" }])),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    openBookingPage();
+    await selectFirstSlot();
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить бронирование" }));
+
+    expect(await screen.findByText("Встреча подтверждена")).toBeVisible();
+    const bookingRequest = fetchMock.mock.calls
+      .map(([input]) => input)
+      .find((input) => requestUrl(input).includes("/bookings")) as ApiRequestMock;
+    const body = JSON.parse(String(bookingRequest.body)) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("place");
+
+    const confirmation = screen.getByRole("region", { name: "Встреча подтверждена" });
+    expect(within(confirmation).queryByText("Место встречи")).not.toBeInTheDocument();
   });
 });

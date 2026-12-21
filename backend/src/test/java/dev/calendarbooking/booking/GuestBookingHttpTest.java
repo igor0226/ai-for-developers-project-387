@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,12 +21,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(GuestBookingHttpTest.FixedClockConfiguration.class)
 class GuestBookingHttpTest {
 
     private static final Instant NOW = Instant.parse("2026-12-14T05:32:00Z");
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
     @Value("${local.server.port}")
@@ -138,6 +142,295 @@ class GuestBookingHttpTest {
         assertSlotUnavailable(conflict);
     }
 
+    @Test
+    void savesImmutablePlaceSnapshotAndOwnerSeesIt() throws Exception {
+        putAvailability(
+                """
+                {
+                  "utcOffset": "+05:30",
+                  "intervals": [{"weekday": 3, "start": "11:00", "end": "13:00"}]
+                }
+                """);
+        HttpResponse<String> response =
+                createBookingWithBody(
+                        """
+                        {
+                          "meetingTypeId": "%s",
+                          "startAt": "2026-12-16T11:05:00+05:30",
+                          "longitude": 12.345,
+                          "latitude": 56.789,
+                          "areaName": "Testville",
+                          "place": {
+                            "id": "cafe-1",
+                            "name": "Кофейня у парка",
+                            "address": "ул. Тверская, 1",
+                            "longitude": 37.61,
+                            "latitude": 55.76,
+                            "type": "cafe",
+                            "source": "mapbox",
+                            "distanceMeters": 450
+                          }
+                        }
+                        """
+                                .formatted(twentyMinuteTypeId));
+
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.CREATED.value());
+        JsonNode created = OBJECT_MAPPER.readTree(response.body());
+        JsonNode place = created.get("place");
+        assertThat(place).isNotNull();
+        assertThat(place.get("id").asText()).isEqualTo("cafe-1");
+        assertThat(place.get("name").asText()).isEqualTo("Кофейня у парка");
+        assertThat(place.get("address").asText()).isEqualTo("ул. Тверская, 1");
+        assertThat(place.get("longitude").asDouble()).isEqualTo(37.61);
+        assertThat(place.get("latitude").asDouble()).isEqualTo(55.76);
+        assertThat(place.get("type").asText()).isEqualTo("cafe");
+        assertThat(place.get("source").asText()).isEqualTo("mapbox");
+        assertThat(place.size()).isEqualTo(7);
+        assertThat(response.body())
+                .doesNotContain("distanceMeters", "areaName", "Testville", "12.345", "56.789");
+
+        HttpResponse<String> withoutAddress =
+                createBookingWithBody(
+                        """
+                        {
+                          "meetingTypeId": "%s",
+                          "startAt": "2026-12-16T11:30:00+05:30",
+                          "place": {
+                            "id": "park-1",
+                            "name": "Городской парк",
+                            "longitude": 37.62,
+                            "latitude": 55.77,
+                            "type": "park",
+                            "source": "mapbox"
+                          }
+                        }
+                        """
+                                .formatted(tenMinuteTypeId));
+        assertThat(withoutAddress.statusCode()).isEqualTo(HttpStatus.CREATED.value());
+        JsonNode placeWithoutAddress = OBJECT_MAPPER.readTree(withoutAddress.body()).get("place");
+        assertThat(placeWithoutAddress.has("address")).isFalse();
+        assertThat(placeWithoutAddress.size()).isEqualTo(6);
+
+        updateMeetingType(twentyMinuteTypeId, "Updated consultation", 35);
+        HttpResponse<String> ownerResponse = getOwnerBookings();
+        assertThat(ownerResponse.statusCode()).isEqualTo(HttpStatus.OK.value());
+        JsonNode storedBooking =
+                findBooking(
+                        OBJECT_MAPPER.readTree(ownerResponse.body()),
+                        created.get("bookingId").asText());
+        assertThat(storedBooking.get("place")).isEqualTo(place);
+        assertThat(ownerResponse.body()).doesNotContain("distanceMeters", "areaName");
+    }
+
+    @Test
+    void createsBookingWithoutPlaceAndOmitsPlaceSnapshot() throws Exception {
+        putAvailability(
+                """
+                {
+                  "utcOffset": "+05:30",
+                  "intervals": [{"weekday": 4, "start": "11:00", "end": "13:00"}]
+                }
+                """);
+        HttpResponse<String> response =
+                createBooking(twentyMinuteTypeId, "2026-12-17T11:05:00+05:30");
+
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.CREATED.value());
+        JsonNode created = OBJECT_MAPPER.readTree(response.body());
+        assertThat(created.has("place")).isFalse();
+
+        HttpResponse<String> ownerResponse = getOwnerBookings();
+        JsonNode storedBooking =
+                findBooking(
+                        OBJECT_MAPPER.readTree(ownerResponse.body()),
+                        created.get("bookingId").asText());
+        assertThat(storedBooking.has("place")).isFalse();
+    }
+
+    @Test
+    void rejectsInvalidPlaceSnapshotsWithoutConsumingTheSlot() throws Exception {
+        putAvailability(
+                """
+                {
+                  "utcOffset": "+05:30",
+                  "intervals": [{"weekday": 5, "start": "11:00", "end": "13:00"}]
+                }
+                """);
+        String startAt = "2026-12-18T11:05:00+05:30";
+        List<String> invalidPlaces =
+                List.of(
+                        "\"cafe-1\"",
+                        "[]",
+                        "{}",
+                        placeJson(
+                                "\"\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"   \"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"" + "a".repeat(257) + "\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\" \"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"" + "n".repeat(201) + "\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\" \"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"" + "x".repeat(501) + "\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "180.1",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "-180.1",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "90.1",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "-90.1",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "\"37.6\"",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "null",
+                                "\"cafe\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"museum\"",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "null",
+                                "\"mapbox\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "\"google\""),
+                        placeJson(
+                                "\"cafe-1\"",
+                                "\"Cafe\"",
+                                "\"1 St\"",
+                                "37.6",
+                                "55.75",
+                                "\"cafe\"",
+                                "null"),
+                        "{\"id\":\"cafe-1\",\"name\":\"Cafe\",\"longitude\":37.6,\"latitude\":55.75,\"type\":\"cafe\"}");
+        for (String place : invalidPlaces) {
+            HttpResponse<String> response =
+                    createBookingWithBody(
+                            """
+                            {"meetingTypeId":"%s","startAt":"%s","place":%s}
+                            """
+                                    .formatted(twentyMinuteTypeId, startAt, place));
+            assertThat(response.statusCode()).as(place).isEqualTo(HttpStatus.BAD_REQUEST.value());
+            JsonNode error = OBJECT_MAPPER.readTree(response.body());
+            assertThat(error.get("code").asText()).as(place).isEqualTo("INVALID_REQUEST");
+            assertThat(error.get("message").asText()).as(place).isNotBlank();
+        }
+
+        assertThat(createBooking(twentyMinuteTypeId, startAt).statusCode())
+                .isEqualTo(HttpStatus.CREATED.value());
+    }
+
     private HttpResponse<String> createBooking(String meetingTypeId, String startAt)
             throws Exception {
         return httpClient.send(
@@ -155,6 +448,51 @@ class GuestBookingHttpTest {
                                 """
                                         .formatted(meetingTypeId, startAt)))
                 .build();
+    }
+
+    private HttpResponse<String> createBookingWithBody(String body) throws Exception {
+        HttpRequest request =
+                HttpRequest.newBuilder(
+                                URI.create("http://localhost:" + port + "/api/v1/guest/bookings"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build();
+        return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String placeJson(
+            String id,
+            String name,
+            String address,
+            String longitude,
+            String latitude,
+            String type,
+            String source) {
+        return "{"
+                + "\"id\":"
+                + id
+                + ",\"name\":"
+                + name
+                + ",\"address\":"
+                + address
+                + ",\"longitude\":"
+                + longitude
+                + ",\"latitude\":"
+                + latitude
+                + ",\"type\":"
+                + type
+                + ",\"source\":"
+                + source
+                + "}";
+    }
+
+    private static JsonNode findBooking(JsonNode bookings, String bookingId) {
+        for (JsonNode booking : bookings) {
+            if (bookingId.equals(booking.get("bookingId").asText())) {
+                return booking;
+            }
+        }
+        throw new AssertionError("Booking not found: " + bookingId);
     }
 
     private HttpResponse<String> getAvailability(String meetingTypeId) throws Exception {
