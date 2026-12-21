@@ -25,6 +25,11 @@ class QaWorkflowTests(unittest.TestCase):
         self.assertIn("workflow: qa", workflow)
         self.assertIn("needs: admission", workflow)
         self.assertIn("needs.admission.outputs.eligible == 'true'", workflow)
+        admission_permissions = workflow.split("  admission:", maxsplit=1)[1].split(
+            "  qa:", maxsplit=1
+        )[0]
+        self.assertIn("pull-requests: write", admission_permissions)
+        self.assertNotIn("issues: write", admission_permissions)
 
     def test_checks_out_the_admitted_head_sha_not_the_pull_request_merge_ref(self) -> None:
         workflow = WORKFLOW.read_text()

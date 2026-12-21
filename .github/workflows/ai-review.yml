@@ -21,8 +21,7 @@ jobs:
       workflow: review
     permissions:
       contents: read
-      issues: write
-      pull-requests: read
+      pull-requests: write
 
   review:
     needs: admission

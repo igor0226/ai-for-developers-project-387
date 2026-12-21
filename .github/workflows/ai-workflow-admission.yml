@@ -43,8 +43,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      issues: write
-      pull-requests: read
+      pull-requests: write
     outputs:
       eligible: ${{ steps.gate.outputs.eligible }}
       reason: ${{ steps.gate.outputs.reason }}

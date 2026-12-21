@@ -334,7 +334,11 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.assertIn("pull-requests: write", workflow)
         self.assertIn("GH_TOKEN: ${{ github.token }}", workflow)
         self.assertIn("needs.admission.outputs.eligible == 'true'", workflow)
-        self.assertIn("issues: write", workflow)
+        admission_permissions = workflow.split("  admission:", maxsplit=1)[1].split(
+            "  review:", maxsplit=1
+        )[0]
+        self.assertIn("pull-requests: write", admission_permissions)
+        self.assertNotIn("issues: write", admission_permissions)
         self.assertIn("types: [opened, synchronize]", workflow)
         self.assertIn(
             "group: ai-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}",

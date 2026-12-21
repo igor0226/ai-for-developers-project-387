@@ -405,6 +405,11 @@ class BudgetTests(unittest.TestCase):
             workflow,
         )
         self.assertIn("cancel-in-progress: false", workflow)
+        admission_permissions = workflow.split("  admission:", maxsplit=1)[1].split(
+            "    outputs:", maxsplit=1
+        )[0]
+        self.assertIn("pull-requests: write", admission_permissions)
+        self.assertNotIn("issues: write", admission_permissions)
         self.assertIn(
             "run: python3 .github/scripts/ai_workflow_admission.py", workflow
         )
