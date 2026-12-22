@@ -22,7 +22,7 @@ def main() -> None:
         payload,
         expected_sha=os.environ["HEAD_SHA"],
         workflow_url=os.environ["WORKFLOW_URL"],
-        allowed_ci_runs=set(validation_context["allowed_ci_runs"]),
+        trusted_ci_urls=validation_context["trusted_ci_urls"],
         changed_lines=changed_lines,
     )
     (runner_temp / "ai-review-request.json").write_text(

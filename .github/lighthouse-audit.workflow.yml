@@ -1,0 +1,199 @@
+name: lighthouse-audit
+
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lighthouse-audit-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  PRODUCTION_URL: https://ai-for-developers-project-386-r7vb.onrender.com/
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Prepare diagnostics artifact directory
+        run: |
+          mkdir -p lighthouse-artifact
+          printf 'Lighthouse audit started at %s\n' \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > lighthouse-artifact/run-info.txt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Lighthouse
+        run: npm install --global lighthouse@13.9.1
+
+      - name: Warm up production and wait for wake-up
+        env:
+          PRODUCTION_URL: ${{ env.PRODUCTION_URL }}
+        run: |
+          set +e
+          http_status="$(curl --location --silent --show-error \
+            --max-time 120 \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            "$PRODUCTION_URL")"
+          curl_exit=$?
+          echo "Warm-up request to $PRODUCTION_URL returned HTTP $http_status (curl exit $curl_exit)."
+          {
+            echo "url=$PRODUCTION_URL"
+            echo "http_status=$http_status"
+            echo "curl_exit=$curl_exit"
+            echo "waited_seconds=60"
+          } > lighthouse-artifact/warmup.txt
+          echo "WARMUP_HTTP_STATUS=$http_status" >> "$GITHUB_ENV"
+          echo "WARMUP_CURL_EXIT=$curl_exit" >> "$GITHUB_ENV"
+          sleep 60
+
+      - name: Run Lighthouse over public production routes
+        env:
+          PRODUCTION_URL: ${{ env.PRODUCTION_URL }}
+          REPORT_DIR: lighthouse-artifact
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/run_lighthouse_audit.py
+
+      - name: Upload Lighthouse HTML and JSON reports
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lighthouse-audit-${{ github.run_id }}
+          path: lighthouse-artifact/
+          if-no-files-found: warn
+          retention-days: 30
+
+  analyze:
+    needs: audit
+    if: needs.audit.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Download Lighthouse reports
+        uses: actions/download-artifact@v6
+        with:
+          name: lighthouse-audit-${{ github.run_id }}
+          path: lighthouse-artifact
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli@2.5.1
+
+      - name: Prepare Lighthouse analysis prompt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ needs.audit.outputs.artifact_url }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/prepare_lighthouse_analysis.py
+
+      - name: Analyze Lighthouse reports with read-only OpenCode
+        id: analyze
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: |
+            {
+              "$schema": "https://opencode.ai/config.json",
+              "permissions": [
+                {"action":"*","resource":"*","effect":"deny"},
+                {"action":"external_directory","resource":"*","effect":"deny"},
+                {"action":"question","resource":"*","effect":"deny"},
+                {"action":"read","resource":"*","effect":"allow"},
+                {"action":"glob","resource":"*","effect":"allow"},
+                {"action":"grep","resource":"*","effect":"allow"}
+              ]
+            }
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          if [ -z "${OPENCODE_API_KEY:-}" ]; then
+            echo "OPENCODE_API_KEY is unavailable." >&2
+            exit 1
+          fi
+          timeout 15m opencode run --standalone --auto --archived \
+            --model opencode/deepseek-v4.1-flash \
+            "$(cat "$RUNNER_TEMP/lighthouse-analysis-prompt.txt")" \
+            > "$RUNNER_TEMP/lighthouse-analysis-result.json" \
+            2> "$RUNNER_TEMP/lighthouse-analysis-stderr.log"
+
+      - name: Upload analysis result for publisher
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lighthouse-analysis-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/lighthouse-analysis-result.json
+            ${{ runner.temp }}/lighthouse-analysis-stderr.log
+          if-no-files-found: warn
+          retention-days: 1
+
+  publish:
+    needs: [audit, analyze]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Download Lighthouse reports for diagnostics
+        uses: actions/download-artifact@v6
+        continue-on-error: true
+        with:
+          name: lighthouse-audit-${{ github.run_id }}
+          path: lighthouse-artifact
+
+      - name: Download analysis result and diagnostics
+        uses: actions/download-artifact@v6
+        continue-on-error: true
+        with:
+          name: lighthouse-analysis-${{ github.run_id }}
+          path: lighthouse-analysis
+
+      - name: Publish findings or failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ needs.audit.outputs.artifact_url }}
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          ANALYSIS_RESULT: ${{ needs.analyze.result }}
+          REPORT_DIR: lighthouse-artifact
+          ANALYSIS_DIR: lighthouse-analysis
+          PRODUCTION_URL: ${{ env.PRODUCTION_URL }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: python3 .github/scripts/publish_lighthouse_audit.py
