@@ -1,10 +1,13 @@
 import { Clock3 } from "lucide-react";
+import type { PlaceSnapshot } from "@/generated/api/types.gen";
+import { PlaceSummary } from "../places/PlaceSummary";
 
 export type CalendarEntry = {
   id: string;
   label: string;
   startTime: string;
   endTime?: string;
+  place?: PlaceSnapshot;
 };
 
 export type CalendarDate = {
@@ -219,11 +222,14 @@ function OwnerCalendar({ dates }: Pick<SharedCalendarProps, "dates">) {
             <ol className="grid gap-3">
               {day.entries.map((entry) => (
                 <li key={entry.id}>
-                  <article className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h3 className="font-semibold tracking-tight">{entry.label}</h3>
-                    <p className="text-sm font-medium tabular-nums">
-                      {entry.startTime}–{entry.endTime}
-                    </p>
+                  <article className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <h3 className="font-semibold tracking-tight">{entry.label}</h3>
+                      <p className="text-sm font-medium tabular-nums">
+                        {entry.startTime}–{entry.endTime}
+                      </p>
+                    </div>
+                    {entry.place ? <PlaceSummary place={entry.place} /> : null}
                   </article>
                 </li>
               ))}

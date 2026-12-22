@@ -1,5 +1,7 @@
 FROM node:26-bookworm-slim AS frontend-build
 
+ARG VITE_MAPBOX_ACCESS_TOKEN=""
+
 WORKDIR /workspace
 
 RUN npm install --global pnpm@12.26.0
@@ -11,7 +13,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY api ./api
 COPY frontend ./frontend
-RUN pnpm --dir frontend build
+RUN VITE_MAPBOX_ACCESS_TOKEN="$VITE_MAPBOX_ACCESS_TOKEN" pnpm --dir frontend build
 
 FROM eclipse-temurin:25-jdk AS backend-build
 

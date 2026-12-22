@@ -11,6 +11,9 @@ import dev.calendarbooking.meetingtype.MeetingType;
 import dev.calendarbooking.meetingtype.MeetingTypeId;
 import dev.calendarbooking.meetingtype.MeetingTypeNotFoundException;
 import dev.calendarbooking.meetingtype.MeetingTypeService;
+import dev.calendarbooking.places.InvalidPlaceSnapshotException;
+import dev.calendarbooking.places.PlaceSnapshot;
+import dev.calendarbooking.places.PlaceSnapshotParser;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -65,6 +68,12 @@ public class GuestBookingService {
             throw new BookingValidationException("A valid meetingTypeId is required.");
         }
 
+        PlaceSnapshot placeSnapshot;
+        try {
+            placeSnapshot = PlaceSnapshotParser.parse(request.place());
+        } catch (InvalidPlaceSnapshotException exception) {
+            throw new BookingValidationException(exception.getMessage());
+        }
         ParsedStart parsedStart = parseStartAt(request.startAt());
         String ownerOffset = ownerAvailabilityService.getAvailability().utcOffset();
         if (!parsedStart.offset().equals(ownerOffset)) {
@@ -101,7 +110,8 @@ public class GuestBookingService {
                                     meetingType.duration()),
                             guestProfileId,
                             request.startAt(),
-                            endAt);
+                            endAt,
+                            placeSnapshot);
 
             bookingIntervalProvider.addInterval(startInstant, endInstant);
             bookings.add(booking);

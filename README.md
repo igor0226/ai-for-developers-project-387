@@ -68,6 +68,63 @@ mise run check
 
 Если порт занят или нужен конкретный номер, скопируйте нужную секцию `[daemons.frontend]` или `[daemons.backend]` из `mise.toml` в `mise.local.toml` в этом worktree и замените `port` на свободный номер, например `port = 15173` для фронтенда или `port = 18081` для бэкенда. Git игнорирует `mise.local.toml`. Для уже запущенных процессов после смены портов выполните `mise daemons restart` в том же worktree.
 
+## Настройка Mapbox
+
+Подбор мест рядом использует два независимых токена Mapbox. Оба необязательны: без них приложение продолжает работать, бронирование доступно, а шаг выбора места и карта показывают понятные сообщения о деградации. Пример файла окружения — [`.env.example`](.env.example).
+
+| Переменная | Где используется | Когда читается |
+| --- | --- | --- |
+| `MAPBOX_ACCESS_TOKEN` | backend: Search Box API и reverse-geocoding | в runtime |
+| `MAPBOX_BASE_URL` | backend: необязательный базовый URL Mapbox API (по умолчанию `https://api.mapbox.com`); в тестах и E2E указывает на локальный стаб | в runtime |
+| `VITE_MAPBOX_ACCESS_TOKEN` | frontend: публичный токен Mapbox GL JS | при сборке Vite |
+
+### Локальный запуск
+
+Скопируйте пример в корневой `.env.local`:
+
+```bash
+cp .env.example .env.local
+```
+
+Vite читает `VITE_MAPBOX_ACCESS_TOKEN` из корневого `.env.local` (также можно задать переменную окружения через mise). После изменения значения перезапустите frontend-сервер, потому что токен подставляется при сборке/запуске Vite.
+
+Backend читает `MAPBOX_ACCESS_TOKEN` из окружения процесса в runtime. Экспортируйте переменную перед запуском или добавьте её в игнорируемый `mise.local.toml`:
+
+```toml
+[env]
+MAPBOX_ACCESS_TOKEN = "pk..."
+```
+
+После изменения `MAPBOX_ACCESS_TOKEN` перезапустите backend. Значения из `.env.local` автоматически попадают только во frontend (Vite), поэтому для backend токен нужно задать в окружении или `mise.local.toml`.
+
+### Docker
+
+Сборка образа принимает необязательный аргумент `VITE_MAPBOX_ACCESS_TOKEN` и встраивает его в статическую сборку frontend:
+
+```bash
+docker build \
+  --build-arg VITE_MAPBOX_ACCESS_TOKEN="pk..." \
+  --tag calendar-booking .
+```
+
+Runtime получает серверный токен через переменную окружения `MAPBOX_ACCESS_TOKEN`. Для тестовых сценариев базовый URL Mapbox API можно переопределить через `MAPBOX_BASE_URL`:
+
+```bash
+docker run --publish 8080:8080 \
+  -e MAPBOX_ACCESS_TOKEN="pk..." \
+  calendar-booking
+```
+
+Без аргумента сборки и `-e` контейнер запускается без токенов: бронирование работает, поиск мест возвращает недоступность, а карта не инициализируется.
+
+### CI, E2E и деплой
+
+`mise run check`, CI и Playwright E2E не требуют реальных токенов Mapbox и не обращаются к внешнему Mapbox. Перед запуском Playwright задача `mise run e2e` собирает исполняемый Spring Boot jar. Приложение, запущенное локальными демонами mise или в CI Docker, остаётся без токенов Mapbox, поэтому сценарий недоступности поиска мест проверяет настоящий ответ `503 PLACES_UNAVAILABLE`.
+
+Позитивный сценарий сам поднимает локальный HTTP-стаб Mapbox (`e2e/mapboxTestStub.ts`) и отдельный процесс backend из собранного jar с тестовым `MAPBOX_ACCESS_TOKEN` и `MAPBOX_BASE_URL`, указывающим на стаб. Запросы браузера к `/api/**` в этом сценарии проксируются в запущенный тестом backend, поэтому поиск мест, бронирование и просмотр встреч владельцем проходят через настоящий backend-эндпоинт `/api/v1/guest/places`. Геолокация браузера подменяется, а внешние запросы к Mapbox блокируются.
+
+Для деплоя задайте `MAPBOX_ACCESS_TOKEN` в окружении runtime-сервиса, а `VITE_MAPBOX_ACCESS_TOKEN` — при сборке frontend-артефакта или Docker-образа. Реальные секреты в CI не нужны и в репозитории не хранятся.
+
 ## GitHub-агент OpenCode
 
 Workflow [`.github/workflows/opencode.yml`](.github/workflows/opencode.yml) запускает OpenCode по новым комментариям (`types: [created]`):

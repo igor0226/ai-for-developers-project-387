@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
-import type { AvailabilityWindow, Booking, MeetingType } from "@/generated/api/types.gen";
+import type { AvailabilityWindow, Booking, MeetingType, PlaceSnapshot } from "@/generated/api";
 import {
   createGuestBookingRequest,
   fetchGuestAvailability,
@@ -8,6 +8,8 @@ import {
   SlotUnavailableError,
 } from "./guestApi";
 import { SharedCalendar, type CalendarDate } from "../calendar/SharedCalendar";
+import { GuestPlaceStep } from "./GuestPlaceStep";
+import { PlaceSummary } from "../places/PlaceSummary";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -36,6 +38,9 @@ export function GuestCalendarPage() {
   const [availabilityError, setAvailabilityError] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceSnapshot | null>(null);
+  const [placeStepSkipped, setPlaceStepSkipped] = useState(false);
+  const [placeDraftVersion, setPlaceDraftVersion] = useState(0);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [bookingState, setBookingState] = useState<"idle" | "submitting" | "conflict" | "error">(
     "idle",
@@ -70,6 +75,7 @@ export function GuestCalendarPage() {
     setSelectedType(meetingType);
     setSelectedDate(null);
     setSelectedStart(null);
+    resetPlaceDraft();
     setBooking(null);
     setBookingState("idle");
     setAvailability(null);
@@ -90,6 +96,16 @@ export function GuestCalendarPage() {
     }
   }
 
+  function resetPlaceDraft() {
+    setSelectedPlace(null);
+    setPlaceDraftVersion((version) => version + 1);
+  }
+
+  function skipPlaceStep() {
+    resetPlaceDraft();
+    setPlaceStepSkipped(true);
+  }
+
   async function submitBooking() {
     if (!selectedType || !selectedStart) {
       return;
@@ -100,12 +116,16 @@ export function GuestCalendarPage() {
       const createdBooking = await createGuestBookingRequest({
         meetingTypeId: selectedType.id,
         startAt: selectedStart,
+        ...(selectedPlace ? { place: selectedPlace } : {}),
       });
       setBooking(createdBooking);
       setBookingState("idle");
+      resetPlaceDraft();
+      setPlaceStepSkipped(false);
     } catch (error) {
       if (error instanceof SlotUnavailableError) {
         setSelectedStart(null);
+        resetPlaceDraft();
         setBookingState("conflict");
       } else {
         setBookingState("error");
@@ -121,6 +141,7 @@ export function GuestCalendarPage() {
     setBookingState("idle");
     setSelectedDate(null);
     setSelectedStart(null);
+    resetPlaceDraft();
     try {
       const window = await fetchGuestAvailability(selectedType.id);
       setAvailability(window);
@@ -257,8 +278,15 @@ export function GuestCalendarPage() {
                   onDateSelect={(date) => {
                     setSelectedDate(date);
                     setSelectedStart(null);
+                    resetPlaceDraft();
                   }}
-                  onEntrySelect={(entry) => setSelectedStart(entry.id)}
+                  onEntrySelect={(entry) => {
+                    if (entry.id === selectedStart) {
+                      return;
+                    }
+                    setSelectedStart(entry.id);
+                    resetPlaceDraft();
+                  }}
                   selectedDate={selectedDate}
                   selectedEntryId={selectedStart}
                 />
@@ -271,21 +299,31 @@ export function GuestCalendarPage() {
                       </p>
                     ) : null}
                     {selectedStart && (
-                      <div className="flex flex-wrap items-center gap-3">
+                      <>
                         <p className="text-sm text-muted-foreground">
                           Вы выбрали {formatOwnerTime(selectedStart)}.
                         </p>
-                        <button
-                          className="min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
-                          disabled={bookingState === "submitting"}
-                          onClick={() => void submitBooking()}
-                          type="button"
-                        >
-                          {bookingState === "submitting"
-                            ? "Создаём бронирование…"
-                            : "Подтвердить бронирование"}
-                        </button>
-                      </div>
+                        {!placeStepSkipped ? (
+                          <GuestPlaceStep
+                            key={`${selectedStart}:${placeDraftVersion}`}
+                            onSelectedPlaceChange={setSelectedPlace}
+                            onSkip={skipPlaceStep}
+                            selectedPlace={selectedPlace}
+                          />
+                        ) : null}
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                          <button
+                            className="min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60"
+                            disabled={bookingState === "submitting"}
+                            onClick={() => void submitBooking()}
+                            type="button"
+                          >
+                            {bookingState === "submitting"
+                              ? "Создаём бронирование…"
+                              : "Подтвердить бронирование"}
+                          </button>
+                        </div>
+                      </>
                     )}
                     {bookingState === "conflict" && (
                       <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -333,6 +371,7 @@ export function GuestCalendarPage() {
               {formatOwnerDate(booking.startAt.slice(0, 10))}, {formatOwnerTime(booking.startAt)}–
               {formatOwnerTime(booking.endAt)}
             </p>
+            {booking.place ? <PlaceSummary place={booking.place} /> : null}
             <p className="mt-3 text-xs text-emerald-800">Номер бронирования: {booking.bookingId}</p>
           </section>
         )}

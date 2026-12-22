@@ -59,6 +59,10 @@ export type Booking = {
      * Computed by the service from startAt and the snapshotted duration.
      */
     endAt: OwnerTimestamp;
+    /**
+     * Immutable meeting place snapshot; omitted when the guest did not choose a place.
+     */
+    place?: PlaceSnapshot;
 };
 
 /**
@@ -72,6 +76,10 @@ export type CreateBookingRequest = {
      * Must be one of the currently available starts and use the owner's offset.
      */
     startAt: OwnerTimestamp;
+    /**
+     * Optional meeting place selected by the guest.
+     */
+    place?: PlaceSnapshot;
 };
 
 /**
@@ -90,6 +98,29 @@ export type CreateMeetingTypeRequest = {
  * constant year-round; daylight-saving transitions are not applied.
  */
 export type FixedUtcOffset = string;
+
+/**
+ * A nearby place found through Mapbox. The address is omitted when Mapbox has
+ * no address for the place; distanceMeters is computed by the backend.
+ */
+export type GuestPlace = {
+    id: string;
+    name: string;
+    address?: string;
+    longitude: number;
+    latitude: number;
+    type: PlaceType;
+    distanceMeters: number;
+};
+
+/**
+ * Fixed search results: up to 10 places within 2 km, sorted by distance.
+ * areaName is the reverse-geocoded place or region, and is omitted when unknown.
+ */
+export type GuestPlacesResponse = {
+    areaName?: string;
+    places: Array<GuestPlace>;
+};
 
 export type HealthResponse = {
     status: 'ok';
@@ -145,6 +176,33 @@ export type OwnerAvailability = {
  * The offset is not a time zone and never changes for daylight saving time.
  */
 export type OwnerTimestamp = string;
+
+/**
+ * Immutable snapshot of the place selected for a booking. The guest's source
+ * coordinates, areaName, distanceMeters and unselected search results are not
+ * part of it; address is omitted when absent.
+ */
+export type PlaceSnapshot = {
+    id: string;
+    name: string;
+    address?: string;
+    longitude: number;
+    latitude: number;
+    type: PlaceType;
+    source: 'mapbox';
+};
+
+export type PlaceType = 'cafe' | 'park' | 'restaurant' | 'beach';
+
+export type PlacesUnavailableError = {
+    code: 'PLACES_UNAVAILABLE';
+    message: string;
+};
+
+export type PlacesUpstreamError = {
+    code: 'PLACES_UPSTREAM_ERROR';
+    message: string;
+};
 
 export type ReplaceOwnerAvailabilityRequest = {
     utcOffset: FixedUtcOffset;
@@ -265,6 +323,42 @@ export type ListGuestMeetingTypesResponses = {
 };
 
 export type ListGuestMeetingTypesResponse = ListGuestMeetingTypesResponses[keyof ListGuestMeetingTypesResponses];
+
+export type GetGuestPlacesData = {
+    body?: never;
+    path?: never;
+    query: {
+        longitude: number;
+        latitude: number;
+    };
+    url: '/api/v1/guest/places';
+};
+
+export type GetGuestPlacesErrors = {
+    /**
+     * The server could not understand the request due to invalid syntax.
+     */
+    400: InvalidRequestError;
+    /**
+     * Server error
+     */
+    502: PlacesUpstreamError;
+    /**
+     * Service unavailable.
+     */
+    503: PlacesUnavailableError;
+};
+
+export type GetGuestPlacesError = GetGuestPlacesErrors[keyof GetGuestPlacesErrors];
+
+export type GetGuestPlacesResponses = {
+    /**
+     * The request has succeeded.
+     */
+    200: GuestPlacesResponse;
+};
+
+export type GetGuestPlacesResponse = GetGuestPlacesResponses[keyof GetGuestPlacesResponses];
 
 export type GetOwnerAvailabilityData = {
     body?: never;
