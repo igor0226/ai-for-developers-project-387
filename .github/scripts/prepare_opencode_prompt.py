@@ -40,6 +40,8 @@ def main() -> None:
     context_block = "\n".join(context)
     instructions = (
         "Work in the checked-out repository. Run appropriate checks. "
+        "For /implement-spec, follow the repository's skill at "
+        "docs/agents/.agents/skills/implement-spec/SKILL.md. "
         "If code changes are needed, create a branch/commit and push it; "
         "checkout credentials are configured for that. "
         "Set commits to the configured opencode-agent identity. "
